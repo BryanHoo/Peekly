@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 2,
+  "packageManager": "swiftpm",
+  "packages": [
+    {
+      "name": "root",
+      "layers": [
+        "frontend",
+        "shared"
+      ]
+    }
+  ],
+  "artifactPaths": {
+    "designs": ".superwork/prd",
+    "plans": ".superwork/plans",
+    "specs": ".superwork/spec"
+  },
+  "verification": [
+    "swift build",
+    "swift run MSnipTests"
+  ]
+}
