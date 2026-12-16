@@ -396,7 +396,7 @@ final class OverlayWatermarkPanelView: GlassOverlayBarView, NSTextFieldDelegate 
     private func refreshInputPlaceholderStyle() {
         textField.textColor = MSnipUITheme.inkPrimary
         textField.placeholderAttributedString = NSAttributedString(
-            string: L("输入水印文字（默认 MSnip）"),
+            string: L("输入水印文字（默认 Peekly）"),
             attributes: [
                 .font: NSFont.systemFont(ofSize: 11.5),
                 .foregroundColor: MSnipUITheme.inkMuted

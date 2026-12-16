@@ -315,13 +315,13 @@ extension HotKeyConflictPopover {
             if i > 0 { addRowDivider(in: row, width: W) }
             let combo = own[act]
             let top = perActionTop[act]
-            let isOverridden = priorityActive && top != nil && top?.owner != "MSnip"
+            let isOverridden = priorityActive && top != nil && top?.owner != "Peekly"
             let dotCol: NSColor = (!cfg.hotKeysEnabled || combo == nil)
                 ? GeekTheme.inkMuted
                 : (isOverridden ? GeekTheme.accent : (top == nil ? GeekTheme.emerald : (top!.severity == .blocking ? GeekTheme.danger : GeekTheme.amber)))
             let subText: String = (!cfg.hotKeysEnabled || combo == nil)
                 ? (combo == nil ? L("未启用全局绑定") : L("全局热键总开关已关闭"))
-                : (isOverridden ? L("⚡ 已由 MSnip 优先接管（压过：%@）", top!.detailMessage) : (top?.detailMessage ?? L("无冲突 · 可放心使用")))
+                : (isOverridden ? L("⚡ 已由 Peekly 优先接管（压过：%@）", top!.detailMessage) : (top?.detailMessage ?? L("无冲突 · 可放心使用")))
 
             row.addSubview(GeekCustomDrawView.statusDot(color: dotCol, frame: NSRect(x: 14, y: 0, width: 14, height: rowH)))
             let canDismiss = (top?.isDefaultGuess == true && combo != nil && onDismissDefault != nil)
@@ -483,7 +483,7 @@ enum HotKeyConflictProbeStage {
         hero.addSubview(titleLbl)
 
         let descStr = isListening
-            ? L("请直接按下你想检测的组合键（如 ⌥1、⌃⌘A、⌘␣）。若触发了其他软件的窗口或悬浮面板，MSnip 将立即捕获其名称。")
+            ? L("请直接按下你想检测的组合键（如 ⌥1、⌃⌘A、⌘␣）。若触发了其他软件的窗口或悬浮面板，Peekly 将立即捕获其名称。")
             : L("无论对方是常规前台应用窗口，还是无焦点悬浮面板与全屏覆盖层，按下即可实时定位占用该快捷键的具体应用。")
         let descLbl = NSTextField(wrappingLabelWithString: descStr)
         descLbl.font = .systemFont(ofSize: 11.5, weight: .regular)

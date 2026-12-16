@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-CERT_NAME="MSnip Local Signer"
+CERT_NAME="Peekly Local Signer"
 KEYCHAIN="$HOME/Library/Keychains/login.keychain-db"
 
 if security find-identity -v -p codesigning "$KEYCHAIN" 2>/dev/null | grep -q "$CERT_NAME"; then
@@ -19,8 +19,8 @@ x509_extensions = codesign_ext
 prompt = no
 
 [ req_dn ]
-CN = MSnip Local Signer
-O = MSnip Local Development
+CN = Peekly Local Signer
+O = Peekly Local Development
 
 [ codesign_ext ]
 basicConstraints = critical,CA:FALSE

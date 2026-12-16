@@ -88,7 +88,7 @@ public struct OCRRecognitionConfig: Codable, Equatable, Sendable {
     private static var configURL: URL {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support", isDirectory: true)
-        return base.appendingPathComponent("MSnip", isDirectory: true).appendingPathComponent("ocr_config.json")
+        return base.appendingPathComponent("Peekly", isDirectory: true).appendingPathComponent("ocr_config.json")
     }
 
     public static func load(from customURL: URL? = nil, secretStore: CredentialStoring? = nil) -> OCRRecognitionConfig {
@@ -253,7 +253,7 @@ public struct LatexRecognitionConfig: Codable, Equatable, Sendable {
     private static var configURL: URL {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support", isDirectory: true)
-        return base.appendingPathComponent("MSnip", isDirectory: true).appendingPathComponent("latex.json")
+        return base.appendingPathComponent("Peekly", isDirectory: true).appendingPathComponent("latex.json")
     }
 
     public static func load(from customURL: URL? = nil, secretStore: CredentialStoring? = nil) -> LatexRecognitionConfig {

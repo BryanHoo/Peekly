@@ -222,7 +222,7 @@ public enum MSnipL10n {
         let catalog = self.catalog
         #if MSNIP_INDEXED_LOCALIZATION
         if let english = catalog.english, let value = english[key] { return value }
-        guard let text = originals?[key] else { return "⚠︎ MSnip #\(key)" }
+        guard let text = originals?[key] else { return "⚠︎ Peekly #\(key)" }
         return catalog.translate(text)
         #else
         return catalog.translate(key)

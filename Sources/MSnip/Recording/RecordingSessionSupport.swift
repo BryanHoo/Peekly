@@ -146,7 +146,7 @@ extension RegionRecordingSession {
             guard granted else {
                 ToastHUD.show(
                     message: L("未获得麦克风权限"),
-                    subtitle: L("请在「系统设置 › 隐私与安全性 › 麦克风」中允许 MSnip"),
+                    subtitle: L("请在「系统设置 › 隐私与安全性 › 麦克风」中允许 Peekly"),
                     actionTitle: L("打开设置 ›"),
                     onAction: {
                         if let u = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone") {

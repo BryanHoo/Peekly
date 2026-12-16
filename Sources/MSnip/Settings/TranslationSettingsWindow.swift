@@ -336,7 +336,7 @@ final class TranslationSettingsWindow: NSObject, NSWindowDelegate, NSTableViewDa
 
         let dirBtn = GeekButton(title: L("打开配置目录"), symbol: "folder", style: .ghost)
         dirBtn.contentAlignment = .left
-        dirBtn.toolTip = L("在 Finder 中打开 MSnip 配置文件夹（含 config.json 与 translation_providers.json）")
+        dirBtn.toolTip = L("在 Finder 中打开 Peekly 配置文件夹（含 config.json 与 translation_providers.json）")
         dirBtn.frame = NSRect(x: 20, y: 7, width: dirBtn.widthFitting(atLeast: 126), height: 28)
         dirBtn.onClick = { [weak self] in self?.revealConfigDirectory() }
         footerDirBtn = dirBtn

@@ -3,7 +3,7 @@
 # 把公证票据盖章进 App，最后用 Gatekeeper 复核。由 bundle.sh --release 调用，也可单独运行。
 #
 # 用法：
-#   bash scripts/notarize.sh <MSnip.app>   # 签名、公证、盖章、校验
+#   bash scripts/notarize.sh <Peekly.app>   # 签名、公证、盖章、校验
 #   bash scripts/notarize.sh --check       # 只检查证书与公证凭据是否就绪
 #
 # 证书：MSNIP_SIGN_IDENTITY（证书全名或 SHA-1；省略时用钥匙串里第一张 Developer ID Application 证书）
@@ -62,7 +62,7 @@ if [ "${1:-}" = "--check" ]; then
 fi
 
 APP="${1:-}"
-[ -n "$APP" ] && [ -d "$APP" ] || fail "用法：bash scripts/notarize.sh <MSnip.app> | --check"
+[ -n "$APP" ] && [ -d "$APP" ] || fail "用法：bash scripts/notarize.sh <Peekly.app> | --check"
 
 check_tools
 IDENTITY="$(resolve_identity)" || exit 1

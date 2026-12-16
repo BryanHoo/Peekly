@@ -431,7 +431,7 @@ extension TranslationSettingsWindow {
             snapshot: shortcutAudit.snapshot,
             probeLiveExclusive: true
         )
-        if let internalHit = conflicts.first(where: { $0.owner == "MSnip" }) {
+        if let internalHit = conflicts.first(where: { $0.owner == "Peekly" }) {
             NSSound.beep()
             shortcutAudit.pendingForceCombo = nil
             hotKeyHintLabel.setTextWithTooltip(L("%@，请换一个按键", internalHit.detailMessage), color: GeekTheme.danger)
@@ -586,8 +586,8 @@ extension TranslationSettingsWindow {
             switch outcome {
             case .appTriggered(let appName, let viaWindow):
                 let detail = viaWindow
-                    ? L("按下后捕获到「%@」弹出了界面/浮层。可在「%@」设置中改键，或在 MSnip 换用其他组合键。", appName, appName)
-                    : L("按下后激活了前台应用「%@」。可在「%@」中关闭该键，或在 MSnip 改用其他组合键。", appName, appName)
+                    ? L("按下后捕获到「%@」弹出了界面/浮层。可在「%@」设置中改键，或在 Peekly 换用其他组合键。", appName, appName)
+                    : L("按下后激活了前台应用「%@」。可在「%@」中关闭该键，或在 Peekly 改用其他组合键。", appName, appName)
                 let entry = LiveProbeLogEntry(timeText: now, title: L("🎯 实测命中：由「%@」占用", appName), detail: detail, color: GeekTheme.danger, symbol: "exclamationmark.triangle.fill")
                 HotKeyConflictPopover.shared.finishProbing(entry: entry)
                 ToastHUD.show(message: L("🎯 实测命中：该快捷键由「%@」占用", appName), subtitle: viaWindow ? L("触发了「%@」浮层窗口", appName) : L("激活了「%@」", appName), essential: true)

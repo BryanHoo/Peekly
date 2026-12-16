@@ -15,18 +15,18 @@ func testUpdateCheck() {
     // 2) GitHub releases/latest 响应
     func json(_ obj: [String: Any]) -> Data { try! JSONSerialization.data(withJSONObject: obj) }
     let ok = UpdateCheck.parseLatestRelease(json([
-        "tag_name": "v1.2.0", "html_url": "https://github.com/xy-tuoren/MSnip/releases/tag/v1.2.0",
+        "tag_name": "v1.2.0", "html_url": "https://github.com/BryanHoo/Peekly/releases/tag/v1.2.0",
         "draft": false, "prerelease": false
     ]))
-    check(ok?.version == AppVersion("1.2.0") && ok?.pageURL.absoluteString == "https://github.com/xy-tuoren/MSnip/releases/tag/v1.2.0",
+    check(ok?.version == AppVersion("1.2.0") && ok?.pageURL.absoluteString == "https://github.com/BryanHoo/Peekly/releases/tag/v1.2.0",
           "正式版应解析出版本号与本仓库发布页")
     check(UpdateCheck.parseLatestRelease(json(["tag_name": "v1.3.0", "prerelease": true])) == nil, "预发布版不应提醒")
     check(UpdateCheck.parseLatestRelease(json(["tag_name": "v1.3.0", "draft": true])) == nil, "草稿不应提醒")
     check(UpdateCheck.parseLatestRelease(json(["tag_name": "nightly"])) == nil, "不规范的标签不应提醒")
     check(UpdateCheck.parseLatestRelease(Data("not json".utf8)) == nil && UpdateCheck.parseLatestRelease(json(["name": "x"])) == nil,
           "无法解析或缺少 tag_name 时应返回 nil")
-    for untrusted in ["https://evil.example/xy-tuoren/MSnip/releases/tag/v9", "http://github.com/xy-tuoren/MSnip/releases/tag/v9",
-                      "https://github.com/someone/MSnip/releases/tag/v9", "javascript:alert(1)"] {
+    for untrusted in ["https://evil.example/BryanHoo/Peekly/releases/tag/v9", "http://github.com/BryanHoo/Peekly/releases/tag/v9",
+                      "https://github.com/someone/Peekly/releases/tag/v9", "https://github.com/xy-tuoren/MSnip/releases/tag/v9", "javascript:alert(1)"] {
         let r = UpdateCheck.parseLatestRelease(json(["tag_name": "v9.0.0", "html_url": untrusted]))
         check(r?.pageURL == UpdateCheck.releasesPage, "不可信的发布页链接应改用固定的最新发布页: \(untrusted)")
     }
@@ -57,34 +57,34 @@ func testUpdateCheck() {
     let x64Sha = String(repeating: "b", count: 64)
     let withAssets = json([
         "tag_name": "v1.2.0",
-        "html_url": "https://github.com/xy-tuoren/MSnip/releases/tag/v1.2.0",
+        "html_url": "https://github.com/BryanHoo/Peekly/releases/tag/v1.2.0",
         "assets": [
             [
-                "name": "MSnip-v1.2.0-macOS-arm64.zip",
-                "browser_download_url": "https://github.com/xy-tuoren/MSnip/releases/download/v1.2.0/MSnip-v1.2.0-macOS-arm64.zip",
+                "name": "Peekly-v1.2.0-macOS-arm64.zip",
+                "browser_download_url": "https://github.com/BryanHoo/Peekly/releases/download/v1.2.0/Peekly-v1.2.0-macOS-arm64.zip",
                 "digest": "sha256:\(armSha.uppercased())",
                 "size": 1_555_975
             ],
             [
-                "name": "MSnip-v1.2.0-macOS-x86_64.zip",
-                "browser_download_url": "https://github.com/xy-tuoren/MSnip/releases/download/v1.2.0/MSnip-v1.2.0-macOS-x86_64.zip",
+                "name": "Peekly-v1.2.0-macOS-x86_64.zip",
+                "browser_download_url": "https://github.com/BryanHoo/Peekly/releases/download/v1.2.0/Peekly-v1.2.0-macOS-x86_64.zip",
                 "digest": "sha256:\(x64Sha)",
                 "size": 1_844_198
             ]
         ]
     ])
     let parsedArm = UpdateCheck.parseLatestRelease(withAssets, arch: "arm64")
-    check(parsedArm?.asset?.name == "MSnip-v1.2.0-macOS-arm64.zip" && parsedArm?.asset?.sha256 == armSha && parsedArm?.asset?.size == 1_555_975,
+    check(parsedArm?.asset?.name == "Peekly-v1.2.0-macOS-arm64.zip" && parsedArm?.asset?.sha256 == armSha && parsedArm?.asset?.size == 1_555_975,
           "应按 arm64 匹配对应安装包并规范化小写 SHA-256")
     let parsedX64 = UpdateCheck.parseLatestRelease(withAssets, arch: "x86_64")
-    check(parsedX64?.asset?.name == "MSnip-v1.2.0-macOS-x86_64.zip" && parsedX64?.asset?.sha256 == x64Sha,
+    check(parsedX64?.asset?.name == "Peekly-v1.2.0-macOS-x86_64.zip" && parsedX64?.asset?.sha256 == x64Sha,
           "应按 x86_64 匹配对应安装包")
 
     let badAssetHost = json([
         "tag_name": "v1.2.0",
         "assets": [[
-            "name": "MSnip-v1.2.0-macOS-arm64.zip",
-            "browser_download_url": "https://evil.example/MSnip-v1.2.0-macOS-arm64.zip",
+            "name": "Peekly-v1.2.0-macOS-arm64.zip",
+            "browser_download_url": "https://evil.example/Peekly-v1.2.0-macOS-arm64.zip",
             "digest": "sha256:\(armSha)"
         ]]
     ])
@@ -93,18 +93,18 @@ func testUpdateCheck() {
     let badDigest = json([
         "tag_name": "v1.2.0",
         "assets": [[
-            "name": "MSnip-v1.2.0-macOS-arm64.zip",
-            "browser_download_url": "https://github.com/xy-tuoren/MSnip/releases/download/v1.2.0/MSnip-v1.2.0-macOS-arm64.zip",
+            "name": "Peekly-v1.2.0-macOS-arm64.zip",
+            "browser_download_url": "https://github.com/BryanHoo/Peekly/releases/download/v1.2.0/Peekly-v1.2.0-macOS-arm64.zip",
             "digest": "sha256:short"
         ]]
     ])
     check(UpdateCheck.parseLatestRelease(badDigest, arch: "arm64")?.asset == nil, "缺少合法 64 位 SHA-256 摘要时必须拒绝自动安装")
 
     // 6) 原地替换路径校验、Team ID 解析与 Mach-O 架构魔数校验
-    check(UpdateCheck.isSelfReplaceable(bundlePath: "/Applications/MSnip.app"), "/Applications/MSnip.app 应允许原地替换")
-    check(UpdateCheck.isSelfReplaceable(bundlePath: "/Users/xy/Applications/MSnip.app"), "用户目录 Applications 应允许原地替换")
-    check(!UpdateCheck.isSelfReplaceable(bundlePath: "/private/var/folders/xx/AppTranslocation/123/d/MSnip.app"), "App Translocation 路径应拒绝原地替换")
-    check(!UpdateCheck.isSelfReplaceable(bundlePath: "/Volumes/MSnip/MSnip.app"), "挂载卷路径应拒绝原地替换")
+    check(UpdateCheck.isSelfReplaceable(bundlePath: "/Applications/Peekly.app"), "/Applications/Peekly.app 应允许原地替换")
+    check(UpdateCheck.isSelfReplaceable(bundlePath: "/Users/xy/Applications/Peekly.app"), "用户目录 Applications 应允许原地替换")
+    check(!UpdateCheck.isSelfReplaceable(bundlePath: "/private/var/folders/xx/AppTranslocation/123/d/Peekly.app"), "App Translocation 路径应拒绝原地替换")
+    check(!UpdateCheck.isSelfReplaceable(bundlePath: "/Volumes/Peekly/Peekly.app"), "挂载卷路径应拒绝原地替换")
     check(!UpdateCheck.isSelfReplaceable(bundlePath: "/Users/xy/code/MSnip/.build/debug/MSnip"), "非 .app 开发二进制应拒绝原地替换")
 
     check(UpdateCheck.parseTeamIdentifier(codesignOutput: "Format=app bundle\nTeamIdentifier=ABC1234567\n") == "ABC1234567", "应提取 Developer ID TeamIdentifier")
@@ -126,7 +126,7 @@ func testUpdateCheck() {
     let rawBody = """
     <!-- release comment -->
     ### ✨ 新功能
-    - 新增 **鼠标划词悬浮译标**：支持 `24×24` 圆形微译标与 [设置入口](https://github.com/xy-tuoren/MSnip)。
+    - 新增 **鼠标划词悬浮译标**：支持 `24×24` 圆形微译标与 [设置入口](https://github.com/BryanHoo/Peekly)。
     - 重构双栏「识字与翻译」窗口，顶栏更清爽。
 
     ### 🛠 修复
@@ -136,11 +136,11 @@ func testUpdateCheck() {
     - 第六条会被省略。
 
     ### 下载说明
-    - Apple 芯片：`MSnip-v1.1.1-macOS-arm64.zip`
+    - Apple 芯片：`Peekly-v1.1.1-macOS-arm64.zip`
     """
     let withBody = UpdateCheck.parseLatestRelease(json([
         "tag_name": "v1.1.1",
-        "html_url": "https://github.com/xy-tuoren/MSnip/releases/tag/v1.1.1",
+        "html_url": "https://github.com/BryanHoo/Peekly/releases/tag/v1.1.1",
         "body": rawBody
     ]))
     let notes = withBody?.releaseNotes ?? ""

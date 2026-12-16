@@ -4,7 +4,7 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT_DIR"
 
-APP_NAME="MSnip"
+APP_NAME="Peekly"
 BUNDLE_ID="top.xy.msnip"
 SRC_APP="$ROOT_DIR/dist/$APP_NAME.app"
 DEST_APP="/Applications/$APP_NAME.app"
@@ -40,7 +40,7 @@ rm -rf "$DEST_APP"
 ditto "$SRC_APP" "$DEST_APP"
 xattr -cr "$DEST_APP" 2>/dev/null || true
 
-# 移除 dist/MSnip.app 防止 LaunchServices / 系统设置将权限绑定到编译临时目录
+# 移除 dist/Peekly.app 防止 LaunchServices / 系统设置将权限绑定到编译临时目录
 "$LSREGISTER" -u "$SRC_APP" 2>/dev/null || true
 rm -rf "$SRC_APP"
 touch "$DEST_APP"

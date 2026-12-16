@@ -4,8 +4,8 @@
 /* App/AppController.swift */
 "⚠ %@ 项全局快捷键注册冲突" = "⚠ %@ global shortcut(s) failed to register";
 "查看冲突 ›" = "View Conflicts ›";
-"MSnip（麦截）· 点击展开菜单 · ⌥+左键切换暂存架" = "MSnip · Click to open the menu · ⌥-click to toggle the Shelf";
-"MSnip（麦截）" = "MSnip";
+"Peekly· 点击展开菜单 · ⌥+左键切换暂存架" = "Peekly · Click to open the menu · ⌥-click to toggle the Shelf";
+"Peekly" = "Peekly";
 "请先完成或关闭当前录屏剪辑窗口" = "Finish or close the recording editor first";
 "正在录屏中 · 可在菜单栏结束或按 Esc 取消" = "Recording · Stop it from the menu bar or press Esc to cancel";
 "已复制(含路径)" = "Copied (with path)";
@@ -40,7 +40,7 @@
 "上一张" = "Previous screenshot";
 "下一张" = "Next screenshot";
 "设置…" = "Settings…";
-"退出 MSnip" = "Quit MSnip";
+"退出 Peekly" = "Quit Peekly";
 "暂无截图记录" = "No screenshots yet";
 "打开最近截图目录…" = "Open Recent Screenshots Folder…";
 "点击复制（按住 ⌘贴图 / ⇧识字 / ⌥打开）" = "Click to copy (hold ⌘ Pin · ⇧ OCR · ⌥ Open)";
@@ -101,7 +101,7 @@
 "冲突时强制优先接管" = "Priority Override";
 "已关闭 · 零底层监听（一键开关无副作用）" = "Off · No low-level event monitoring (safe to toggle)";
 "去授权" = "Grant";
-"开启后使用头部优先事件接管压过冲突应用与系统热键（需辅助功能权限）；关闭即彻底卸载监听、零残留无副作用" = "When on, MSnip intercepts its shortcuts first, ahead of conflicting apps and system shortcuts (needs Accessibility permission). Turning it off removes the event tap completely";
+"开启后使用头部优先事件接管压过冲突应用与系统热键（需辅助功能权限）；关闭即彻底卸载监听、零残留无副作用" = "When on, Peekly intercepts its shortcuts first, ahead of conflicting apps and system shortcuts (needs Accessibility permission). Turning it off removes the event tap completely";
 "全局热键总开关关闭中 · 开启总开关后生效" = "Global shortcuts are off · Takes effect when they are turned on";
 "● 已生效 · 优先压过冲突应用与系统热键（关闭即彻底卸载）" = "● Active · Takes priority over conflicting apps and system shortcuts";
 "⚠ 需先授予「辅助功能」权限，当前自动回退常规热键" = "⚠ Needs Accessibility permission · Using regular shortcuts for now";
@@ -132,7 +132,7 @@
 "一键全部解决" = "Fix All";
 "未启用全局绑定" = "No global shortcut";
 "全局热键总开关已关闭" = "Global shortcuts are off";
-"⚡ 已由 MSnip 优先接管（压过：%@）" = "⚡ MSnip takes priority (over: %@)";
+"⚡ 已由 Peekly 优先接管（压过：%@）" = "⚡ Peekly takes priority (over: %@)";
 "无冲突 · 可放心使用" = "No conflicts";
 "%@（%@）\n%@" = "%@ (%@)\n%@";
 "换 %@" = "Use %@";
@@ -145,7 +145,7 @@
 "恢复已忽略的 %@ 条默认参考" = "Restore %@ ignored default reference(s)";
 "正在实时监听… 剩余 %@ 秒（按 Esc 停止）" = "Listening… %@ s left (Esc to stop)";
 "按下任意快捷键，现场检测占用它的具体应用" = "Press any shortcut to find the app that uses it";
-"请直接按下你想检测的组合键（如 ⌥1、⌃⌘A、⌘␣）。若触发了其他软件的窗口或悬浮面板，MSnip 将立即捕获其名称。" = "Press the shortcut you want to check (e.g. ⌥1, ⌃⌘A, ⌘␣). If it opens another app's window or panel, MSnip shows that app's name.";
+"请直接按下你想检测的组合键（如 ⌥1、⌃⌘A、⌘␣）。若触发了其他软件的窗口或悬浮面板，Peekly 将立即捕获其名称。" = "Press the shortcut you want to check (e.g. ⌥1, ⌃⌘A, ⌘␣). If it opens another app's window or panel, Peekly shows that app's name.";
 "无论对方是常规前台应用窗口，还是无焦点悬浮面板与全屏覆盖层，按下即可实时定位占用该快捷键的具体应用。" = "Works whether the shortcut opens a regular app window, a floating panel or a full-screen overlay.";
 "停止监听" = "Stop";
 "开始按键实测" = "Start Live Test";
@@ -194,7 +194,7 @@
 /* Translation/SettingsGeneralTab.swift */
 "基础" = "Basics";
 "外观模式" = "Appearance";
-"切换全应用窗口、悬浮通知与暂存架的外观主题（也可点击右上角一键切换）" = "Theme for all MSnip windows, notifications and the Shelf (also switchable from the top-right button)";
+"切换全应用窗口、悬浮通知与暂存架的外观主题（也可点击右上角一键切换）" = "Theme for all Peekly windows, notifications and the Shelf (also switchable from the top-right button)";
 "开机自动启动" = "Launch at login";
 "截图时显示快捷键提示" = "Show shortcut tips while capturing";
 "截图时自动识别窗口与控件" = "Auto-detect windows and controls while capturing";
@@ -231,7 +231,7 @@
 "MP4 录制帧率" = "MP4 frame rate";
 "原刷(%@)" = "Native (%@)";
 "录屏显示鼠标光标" = "Show pointer in recordings";
-"仅对 MP4 生效（ScreenCaptureKit 原生内录系统声音，自动排除 MSnip 自身提示音）" = "MP4 only (records system audio with ScreenCaptureKit, excluding MSnip's own sounds)";
+"仅对 MP4 生效（ScreenCaptureKit 原生内录系统声音，自动排除 Peekly 自身提示音）" = "MP4 only (records system audio with ScreenCaptureKit, excluding Peekly's own sounds)";
 "MP4 录制系统音频" = "Record system audio (MP4)";
 "MP4 录制麦克风旁白" = "Record microphone narration (MP4)";
 "仅对 MP4 生效（开启时按需申请系统麦克风权限，可与系统内录同时录制，录完自动释放设备）" = "MP4 only (requests mic access when enabled; works with system audio and releases mic after recording)";
@@ -251,12 +251,12 @@
 "备份与迁移配置" = "Back up settings";
 "导入配置" = "Import";
 "导出配置" = "Export";
-"复制系统版本、芯片架构、屏幕拓扑、权限状态、近期崩溃报告与最近运行日志到剪贴板，便于反馈问题（不含密钥、截图或识别内容；日志只存于本机 ~/Library/Logs/MSnip）" = "Copies the macOS version, chip, display layout, permission status, recent crash reports and recent log lines for bug reports (no keys, screenshots or recognized text; the log stays in ~/Library/Logs/MSnip)";
+"复制系统版本、芯片架构、屏幕拓扑、权限状态、近期崩溃报告与最近运行日志到剪贴板，便于反馈问题（不含密钥、截图或识别内容；日志只存于本机 ~/Library/Logs/Peekly）" = "Copies the macOS version, chip, display layout, permission status, recent crash reports and recent log lines for bug reports (no keys, screenshots or recognized text; the log stays in ~/Library/Logs/Peekly)";
 "诊断信息与日志" = "Diagnostics & logs";
 "复制诊断信息" = "Copy Diagnostics";
 "✓ 已复制诊断信息（含最近日志）到剪贴板" = "✓ Copied diagnostics (with recent log) to the clipboard";
 "打开日志" = "Open Log";
-"在访达中显示本地运行日志 msnip.log" = "Show the local log msnip.log in Finder";
+"在访达中显示本地运行日志 peekly.log" = "Show the local log peekly.log in Finder";
 "例：%@" = "e.g. %@";
 "示例导出文件名：%@" = "Example file name: %@";
 
@@ -386,8 +386,8 @@
 "✓ 「%@」已更新为单键 %@" = "✓ “%@” is now %@";
 "✓ 「%@」已更换为零冲突推荐键 %@" = "✓ “%@” changed to the conflict-free shortcut %@";
 "✓ 已一键为 %@ 项动作切换为零冲突组合键" = "✓ Changed %@ action(s) to conflict-free shortcuts";
-"按下后捕获到「%@」弹出了界面/浮层。可在「%@」设置中改键，或在 MSnip 换用其他组合键。" = "Pressing it opened a window or panel from %@. Change the shortcut in %@'s settings, or use another one in MSnip.";
-"按下后激活了前台应用「%@」。可在「%@」中关闭该键，或在 MSnip 改用其他组合键。" = "Pressing it activated %@. Turn the shortcut off in %@, or use another one in MSnip.";
+"按下后捕获到「%@」弹出了界面/浮层。可在「%@」设置中改键，或在 Peekly 换用其他组合键。" = "Pressing it opened a window or panel from %@. Change the shortcut in %@'s settings, or use another one in Peekly.";
+"按下后激活了前台应用「%@」。可在「%@」中关闭该键，或在 Peekly 改用其他组合键。" = "Pressing it activated %@. Turn the shortcut off in %@, or use another one in Peekly.";
 "🎯 实测命中：由「%@」占用" = "🎯 Found it: used by %@";
 "🎯 实测命中：该快捷键由「%@」占用" = "🎯 Found it: this shortcut is used by %@";
 "触发了「%@」浮层窗口" = "Opened a panel from %@";
@@ -464,7 +464,7 @@
 "打开配置目录" = "Open Config Folder";
 "在浏览器打开 GitHub 项目主页" = "Open GitHub repository in browser";
 "GitHub 项目主页" = "GitHub Repository";
-"在 Finder 中打开 MSnip 配置文件夹（含 config.json 与 translation_providers.json）" = "Open MSnip's config folder in Finder (config.json and translation_providers.json)";
+"在 Finder 中打开 Peekly 配置文件夹（含 config.json 与 translation_providers.json）" = "Open Peekly's config folder in Finder (config.json and translation_providers.json)";
 "自动保存 · ⌘W 关闭" = "Saved automatically · ⌘W to close";
 "当前使用中" = "in use";
 "待填写密钥" = "needs a key";
@@ -493,16 +493,16 @@
 "macOS 聚焦搜索 (Spotlight)" = "macOS Spotlight";
 
 /* System/PermissionGuideWindow.swift */
-"开启 MSnip 权限" = "Set Up MSnip Permissions";
+"开启 Peekly 权限" = "Set Up Peekly Permissions";
 "捕获屏幕画面与像素级放大取色" = "Capture what's on screen";
 "智能识别窗口与多层控件矩阵边界" = "Detect windows & controls";
 "重启生效" = "Relaunch";
 "完成" = "Done";
-"点击允许后，从系统设置底部将图标拖入列表" = "Click Allow, then drag MSnip into the list";
+"点击允许后，从系统设置底部将图标拖入列表" = "Click Allow, then drag Peekly into the list";
 "✓ 屏幕录制与辅助功能权限均已生效" = "✓ Screen Recording and Accessibility are both enabled";
 "✓ 屏幕录制权限已生效，可以开始截图了" = "✓ Screen Recording is enabled — ready to capture";
 "✓ 辅助功能权限已生效" = "✓ Accessibility permission is enabled";
-"MSnip 需要「屏幕录制」权限才能截图" = "MSnip needs Screen Recording permission to capture";
+"Peekly 需要「屏幕录制」权限才能截图" = "Peekly needs Screen Recording permission to capture";
 "点击右侧按钮前往授权，或稍后在菜单栏开启" = "Click the button to grant access, or enable it later from the menu bar";
 "前往授权 ›" = "Grant Access ›";
 "✓ 已开启" = "✓ On";
@@ -512,7 +512,7 @@
 "返回权限列表" = "Back to permissions";
 "关闭提示" = "Close";
 "拖入上方列表开启" = "Drag into the list above to enable ";
-"（若已有 MSnip 请先点「-」移除再重加）" = " (if already listed, click \"-\" to remove it first)";
+"（若已有 Peekly 请先点「-」移除再重加）" = " (if already listed, click \"-\" to remove it first)";
 
 /* MSnipCore/CommandAndShelfModels.swift */
 "静默直拷" = "Silent Copy";
@@ -559,7 +559,7 @@
 "切换左侧桌面" = "Space to the left";
 "切换右侧桌面" = "Space to the right";
 "同「%@」冲突" = "Same as “%@”";
-"%@ 已被 MSnip「%@」占用" = "%@ is already used by MSnip's “%@”";
+"%@ 已被 Peekly「%@」占用" = "%@ is already used by Peekly's “%@”";
 "系统热键" = "System shortcut";
 "%@ 已被 macOS 系统「%@」占用" = "%@ is used by macOS (“%@”)";
 "系统/常驻应用" = "System / background app";
@@ -781,9 +781,9 @@
 "开发者自定义 HTTP 接口 · 填写 URL 与模板" = "Custom HTTP API · Enter the URL and templates";
 
 /* Translation/SettingsGeneralTab.swift (interface language) */
-"切换 MSnip 的界面语言（重启后生效）；「跟随系统」时按 macOS 首选语言自动选择" = "MSnip's interface language (applies after relaunch). “System” follows your macOS language order";
+"切换 Peekly 的界面语言（重启后生效）；「跟随系统」时按 macOS 首选语言自动选择" = "Peekly's interface language (applies after relaunch). “System” follows your macOS language order";
 "界面语言" = "Language";
-"界面语言将在重启 MSnip 后切换" = "The new language applies after MSnip relaunches";
+"界面语言将在重启 Peekly 后切换" = "The new language applies after Peekly relaunches";
 "立即重启 ›" = "Relaunch Now ›";
 
 /* MSnipCore/TranslationConfigStore.swift (default service names, saved when a service is created) */
@@ -899,12 +899,12 @@
 "✗ 测试失败：%@" = "✗ Test failed: %@";
 
 /* Config/AppConfig.swift */
-"导出 MSnip 配置文件（不含任何 API 密钥）" = "Export MSnip Settings (no API keys)";
+"导出 Peekly 配置文件（不含任何 API 密钥）" = "Export Peekly Settings (no API keys)";
 "导出配置失败：序列化异常" = "Export failed: couldn't encode the settings";
 "✓ 已导出配置文件（不含 API 密钥）" = "✓ Exported settings (no API keys)";
 "写入配置文件失败：%@" = "Failed to write the settings file: %@";
-"选择 MSnip 配置文件 (.json)" = "Choose an MSnip Settings File (.json)";
-"导入失败：文件格式无效或不是 MSnip 配置文件" = "Import failed: not a valid MSnip settings file";
+"选择 Peekly 配置文件 (.json)" = "Choose an Peekly Settings File (.json)";
+"导入失败：文件格式无效或不是 Peekly 配置文件" = "Import failed: not a valid Peekly settings file";
 "✓ 已导入配置并即时生效" = "✓ Imported settings and applied them";
 
 /* Recording/RecordingControls.swift */
@@ -1016,7 +1016,7 @@
 /* Recording/RecordingSessionSupport.swift */
 "拖动选区或 8 向手柄微调范围 · 按 ↩ 开始录制" = "Drag frame or handles to adjust · Press ↩ to record";
 "未获得麦克风权限" = "Microphone access denied";
-"请在「系统设置 › 隐私与安全性 › 麦克风」中允许 MSnip" = "Allow MSnip in System Settings › Privacy & Security › Microphone";
+"请在「系统设置 › 隐私与安全性 › 麦克风」中允许 Peekly" = "Allow Peekly in System Settings › Privacy & Security › Microphone";
 "打开设置 ›" = "Open Settings ›";
 "已切换为 MP4 并开启麦克风旁白收音" = "Switched to MP4 with microphone narration on";
 
@@ -1146,7 +1146,7 @@
 
 /* OCR/ResultWindowChrome.swift */
 "当前已置顶浮于其他窗口上方（点击取消置顶）" = "Floating above other windows (click to stop)";
-"置顶此窗口（当前为常规层级：使用 MSnip 时仍在贴图上方，切到其他应用后不再浮在上面；点击恢复始终置顶）" = "Keep on top (now normal level: stays above pins while you use MSnip, but not above other apps; click to always keep on top)";
+"置顶此窗口（当前为常规层级：使用 Peekly 时仍在贴图上方，切到其他应用后不再浮在上面；点击恢复始终置顶）" = "Keep on top (now normal level: stays above pins while you use Peekly, but not above other apps; click to always keep on top)";
 "当前深色外观（点击切换为浅色瓷白外观）" = "Dark appearance (click for light)";
 "当前浅色外观（点击切换为深色极客外观）" = "Light appearance (click for dark)";
 
@@ -1522,7 +1522,7 @@
 "关" = "Off";
 "角落" = "Corner";
 "平铺" = "Tiled";
-"水印文字（留空默认 MSnip）" = "Watermark (default: MSnip)";
+"水印文字（留空默认 Peekly）" = "Watermark (default: Peekly)";
 "复制拼图" = "Copy Collage";
 "直接在当前窗口内对合成拼图画箭头/红框/裁剪/打码" = "Draw arrows and boxes, crop or redact the collage in this window";
 "将合成拼图贴到桌面" = "Pin the collage to the desktop";
@@ -1580,26 +1580,24 @@
 "%@  ·  %@ 行 · %@ 字" = "%@  ·  %@ lines · %@ chars";
 
 /* MSnip/System/UpdateChecker.swift, App/AppController.swift, App/AppMenuBuilder.swift */
-"MSnip %@ 已发布" = "MSnip %@ is available";
+"Peekly %@ 已发布" = "Peekly %@ is available";
 "当前版本 %@" = "You have version %@";
 "查看更新 ›" = "View Update ›";
 "立即更新 ›" = "Update Now ›";
-"已复制更新命令，粘贴到终端运行" = "Copied the update command. Paste it into Terminal to run it";
 "正在检查更新…" = "Checking for updates…";
 "✓ 已是最新版本（%@）" = "✓ You're up to date (%@)";
 "检查更新失败，请检查网络后重试" = "Couldn't check for updates. Check your connection and try again";
 "更新到 %@…" = "Update to %@…";
-"打开发布页并复制升级命令 %@" = "Open the release page and copy the upgrade command %@";
 "自动下载校验并重启更新到 %@" = "Download, verify, and restart to update to %@";
 "打开发布页下载新版本" = "Open the release page to download the new version";
 "正在下载更新，请稍候…" = "Downloading update, please wait…";
 "当前安装位置无法自动覆盖，已打开发布页" = "Can't overwrite the current install location automatically; opened the release page";
-"正在下载 MSnip %@…" = "Downloading MSnip %@…";
+"正在下载 Peekly %@…" = "Downloading Peekly %@…";
 "正在连接下载服务器…" = "Connecting to download server…";
 "已下载 %@ MB" = "Downloaded %@ MB";
-"正在校验并安装 MSnip %@…" = "Verifying and installing MSnip %@…";
+"正在校验并安装 Peekly %@…" = "Verifying and installing Peekly %@…";
 "完成后将自动校验并重启" = "Will verify and relaunch automatically once finished";
-"✓ 更新已就绪，正在重启 MSnip…" = "✓ Update ready, relaunching MSnip…";
+"✓ 更新已就绪，正在重启 Peekly…" = "✓ Update ready, relaunching Peekly…";
 "下载超时或网络中断" = "Download timed out or connection interrupted";
 "自动更新失败：%@" = "Auto-update failed: %@";
 "打开发布页 ›" = "Open Releases ›";
@@ -1829,7 +1827,7 @@
 "在水印文案末尾自动附加今天日期" = "Append today's date to the watermark text";
 "拖拽或滚轮调节水印大小（1–100）" = "Drag or scroll to adjust watermark size (1–100)";
 "拖拽或滚轮调节水印透明度" = "Drag or scroll to adjust watermark opacity";
-"输入水印文字（默认 MSnip）" = "Watermark text (default: MSnip)";
+"输入水印文字（默认 Peekly）" = "Watermark text (default: Peekly)";
 /* 通知停留时间与历史截图保留数量 */
 "保留历史截图数量" = "Capture history limit";
 "最多保留的历史截图张数（0–200），设为 0 不保留并清空" = "Max recent captures kept in history (0–200); set to 0 to disable and clear";
@@ -1914,6 +1912,6 @@
 "AI 大模型" = "AI LLMs";
 "专用翻译接口" = "Translation APIs";
 "在菜单栏中显示" = "Show in Menu Bar";
-"隐藏后快捷键仍然有效；在启动台或访达中再次打开 MSnip 即可回到设置" = "Shortcuts keep working when hidden; open MSnip again from Launchpad or Finder to get back to Settings";
+"隐藏后快捷键仍然有效；在启动台或访达中再次打开 Peekly 即可回到设置" = "Shortcuts keep working when hidden; open Peekly again from Launchpad or Finder to get back to Settings";
 "菜单栏图标已隐藏" = "Menu bar icon hidden";
-"快捷键仍然有效；在启动台或访达中再次打开 MSnip 即可回到设置" = "Shortcuts keep working; open MSnip again from Launchpad or Finder to get back to Settings";
+"快捷键仍然有效；在启动台或访达中再次打开 Peekly 即可回到设置" = "Shortcuts keep working; open Peekly again from Launchpad or Finder to get back to Settings";

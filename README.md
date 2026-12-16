@@ -1,8 +1,8 @@
 <div align="center">
 
-<img src="docs/msnip-icon.png" width="96" alt="MSnip icon">
+<img src="docs/peekly-icon.png" width="96" alt="Peekly icon">
 
-# MSnip
+# Peekly
 
 **A ~3 MB pure-native Swift alternative to CleanShot X & Shottr for macOS**
 
@@ -10,21 +10,21 @@ Screenshots & annotation · Desktop pins · Bidirectional scrolling · GIF / MP4
 Zero third-party dependencies · 0% idle CPU · Local-first privacy · Free for personal use
 
 <p>
-  <a href="https://github.com/xy-tuoren/MSnip/releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/xy-tuoren/MSnip?style=flat-square&label=release&color=0C6EF3"></a>
-  <a href="https://github.com/xy-tuoren/MSnip/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/xy-tuoren/MSnip/ci.yml?style=flat-square&label=CI"></a>
+  <a href="https://github.com/BryanHoo/Peekly/releases"><img alt="Release" src="https://img.shields.io/github/v/release/BryanHoo/Peekly?style=flat-square&label=release&color=0C6EF3"></a>
+  <a href="https://github.com/BryanHoo/Peekly/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/BryanHoo/Peekly/ci.yml?style=flat-square&label=CI"></a>
   <a href="#how-it-compares"><img alt="Swift 0 Deps" src="https://img.shields.io/badge/Swift-0_Deps-F05138?style=flat-square&logo=swift&logoColor=white"></a>
   <a href="#how-it-compares"><img alt="App Size ~3 MB" src="https://img.shields.io/badge/size-~3_MB-16A34A?style=flat-square"></a>
   <img alt="macOS 14+" src="https://img.shields.io/badge/macOS-14%2B-111827?style=flat-square&logo=apple&logoColor=white">
   <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/license-PolyForm_Noncommercial-D97706?style=flat-square"></a>
 </p>
 
-[**🌐 Website**](https://msnip.online/en/) · [**⬇️ Install**](#quick-install) · [Compare](#how-it-compares) · [Overview](#see-it-in-action) · [Features](#features) · [FAQ](#faq) · [简体中文](README_ZH.md)
+[**GitHub**](https://github.com/BryanHoo/Peekly) · [**⬇️ Install**](#quick-install) · [Compare](#how-it-compares) · [Overview](#see-it-in-action) · [Features](#features) · [FAQ](#faq) · [简体中文](README_ZH.md)
 
 </div>
 
 <br/>
 
-[![Press ⌥A to snap accurately across editor panels, mark the error with a box and arrow, auto-redact API keys and email offline, translate in place, and paste the PNG file path straight into Terminal](docs/showcase/hero-en.gif)](https://msnip.online/en/)
+[![Press ⌥A to snap accurately across editor panels, mark the error with a box and arrow, auto-redact API keys and email offline, translate in place, and paste the PNG file path straight into Terminal](docs/showcase/hero-en.gif)](docs/showcase/README.md)
 
 <p align="center"><sub>8-second workflow: <code>⌥A</code> smart panel snap → markup → offline API key &amp; email redaction → in-place Apple offline translation → <code>⌘V</code> pastes the PNG path straight into Claude Code / Codex / Terminal (and the image in chat apps).</sub></p>
 
@@ -32,11 +32,12 @@ Zero third-party dependencies · 0% idle CPU · Local-first privacy · Free for 
 ## Quick Install
 
 ```bash
-brew tap xy-tuoren/msnip https://github.com/xy-tuoren/MSnip
-brew install --cask xy-tuoren/msnip/msnip
+git clone https://github.com/BryanHoo/Peekly.git
+cd Peekly
+bash scripts/install.sh --rebuild
 ```
 
-<sub>Recommended — picks Apple silicon or Intel automatically and clears macOS quarantine. Prefer a ZIP? Download from <a href="https://github.com/xy-tuoren/MSnip/releases/latest">GitHub Releases</a> (upgrade via <code>brew upgrade --cask msnip</code> or in-app updater; see <a href="#install">direct download &amp; permissions</a>).</sub>
+Requires Xcode Command Line Tools (`xcode-select --install`). Quit any running copy of the upstream app first. ZIP downloads will be available on [GitHub Releases](https://github.com/BryanHoo/Peekly/releases) after the first release.
 
 <a id="how-it-compares"></a>
 ## How it compares
@@ -44,12 +45,12 @@ brew install --cask xy-tuoren/msnip/msnip
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/showcase/footprint-en-dark.svg" />
   <source media="(prefers-color-scheme: light)" srcset="docs/showcase/footprint-en-light.svg" />
-  <img src="docs/showcase/footprint-en-light.svg" width="100%" alt="MSnip ~3 MB macOS app size comparison, bundle breakdown, and measured idle memory" />
+  <img src="docs/showcase/footprint-en-light.svg" width="100%" alt="Peekly ~3 MB macOS app size comparison, bundle breakdown, and measured idle memory" />
 </picture>
 
 Built exclusively on Apple's built-in frameworks (AppKit, ScreenCaptureKit, Vision, VideoToolbox, Accelerate, Translation) — no Electron, Qt, ONNX, or `ffmpeg`. Launches at ~15 MB RAM (~23 MB after captures, 0% idle CPU, zero leaks); offline Vision OCR/QR runs in an on-demand helper that exits after 25 s idle and returns all memory to macOS ([memory report](docs/MEMORY.md)).
 
-| | macOS built-in | Shottr | Snipaste | CleanShot X | PixPin | **MSnip** |
+| | macOS built-in | Shottr | Snipaste | CleanShot X | PixPin | **Peekly** |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
 | **Price** | Free | Free / $12 | Free / Pro $8.99+ | $35 (1 yr updates) | Free / ¥80/yr | **Free for personal use** |
 | **Size &amp; stack** | Built-in | ~2–3 MB · Swift | ~37 MB · Qt | ~70 MB · Swift | ~280 MB · Qt / ONNX | **~3 MB · Native Swift (0 deps)** |
@@ -68,9 +69,9 @@ Built exclusively on Apple's built-in frameworks (AppKit, ScreenCaptureKit, Visi
 <a id="see-it-in-action"></a>
 ## Overview
 
-<a href="https://msnip.online/en/"><img src="docs/showcase/bento-en.png" width="100%" alt="MSnip overview: in-place screenshot translation, parallel multi-engine text translation, bidirectional scrolling capture, and multi-QR pills with live tiled watermark" /></a>
+<a href="docs/showcase/README.md"><img src="docs/showcase/bento-en.png" width="100%" alt="Peekly overview: in-place screenshot translation, parallel multi-engine text translation, bidirectional scrolling capture, and multi-QR pills with live tiled watermark" /></a>
 
-<p align="center"><sub>Interactive sliders &amp; 60 fps videos on <a href="https://msnip.online/en/"><b>msnip.online</b></a> · <a href="docs/showcase/README.md">Full bilingual gallery</a> · Guides: <a href="https://msnip.online/en/guides/mac-scrolling-screenshot/">Scrolling capture</a> · <a href="https://msnip.online/en/guides/mac-screenshot-translate/">Screenshot translate</a> · <a href="https://msnip.online/en/guides/claude-code-paste-image/">Claude Code / Codex paste</a></sub></p>
+<p align="center"><sub><a href="docs/showcase/README.md">Full bilingual gallery</a></sub></p>
 
 <details>
 <summary><b>Watch individual workflow recordings (14 clips: Translation · Pins · Scrolling · Recording · OCR · Collage · Shelf)</b></summary>
@@ -183,26 +184,26 @@ Built exclusively on Apple's built-in frameworks (AppKit, ScreenCaptureKit, Visi
 <table>
   <tr>
     <td width="50%" valign="top">
-      <a id="msnip-settings-general"></a>
+      <a id="peekly-settings-general"></a>
       <b>General</b> · Permissions, appearance &amp; save location<br/><br/>
-      <img src="docs/msnip-settings-en.png" width="100%" alt="General settings"/>
+      <img src="docs/peekly-settings-en.png" width="100%" alt="General settings"/>
     </td>
     <td width="50%" valign="top">
-      <a id="msnip-settings-shortcuts"></a>
+      <a id="peekly-settings-shortcuts"></a>
       <b>Shortcuts</b> · Presets, recording &amp; conflict scan<br/><br/>
-      <img src="docs/msnip-settings-shortcuts-en.png" width="100%" alt="Shortcuts settings"/>
+      <img src="docs/peekly-settings-shortcuts-en.png" width="100%" alt="Shortcuts settings"/>
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <a id="msnip-settings-ocr"></a>
+      <a id="peekly-settings-ocr"></a>
       <b>OCR &amp; Translate</b> · Display modes &amp; window placement<br/><br/>
-      <img src="docs/msnip-settings-ocr-en.png" width="100%" alt="OCR and Translate settings"/>
+      <img src="docs/peekly-settings-ocr-en.png" width="100%" alt="OCR and Translate settings"/>
     </td>
     <td width="50%" valign="top">
-      <a id="msnip-settings-services"></a>
+      <a id="peekly-settings-services"></a>
       <b>Services</b> · Apple offline, LLMs &amp; cloud engines<br/><br/>
-      <img src="docs/msnip-settings-services-en.png" width="100%" alt="Services settings"/>
+      <img src="docs/peekly-settings-services-en.png" width="100%" alt="Services settings"/>
     </td>
   </tr>
 </table>
@@ -222,32 +223,17 @@ Built exclusively on Apple's built-in frameworks (AppKit, ScreenCaptureKit, Visi
 <a id="install"></a>
 ## Direct Download & Permissions
 
-Download the matching ZIP from [GitHub Releases](https://github.com/xy-tuoren/MSnip/releases/latest) (Apple menu › About This Mac):
+Once a release is available, download the matching ZIP from [GitHub Releases](https://github.com/BryanHoo/Peekly/releases) (Apple menu › About This Mac):
 
-- `MSnip-v*-macOS-arm64.zip` — Apple silicon (M1 and later, ~3 MB unpacked)
-- `MSnip-v*-macOS-x86_64.zip` — Intel Macs (~4–5 MB unpacked)
+- `Peekly-v*-macOS-arm64.zip` — Apple silicon (M1 and later, ~3 MB unpacked)
+- `Peekly-v*-macOS-x86_64.zip` — Intel Macs (~4–5 MB unpacked)
 
-Unzip and drag **MSnip.app** into Applications. Because browser-downloaded builds are not Apple-notarized yet, run `xattr -cr /Applications/MSnip.app` once if macOS blocks first launch. Future updates install in-app with one click (SHA-256 and signature verified).
+Unzip and drag **Peekly.app** into Applications. Because browser-downloaded builds are not Apple-notarized yet, run `xattr -cr /Applications/Peekly.app` once if macOS blocks first launch. Future updates install in-app with one click (SHA-256 and signature verified).
 
 > [!IMPORTANT]
-> Official distribution channels are GitHub Releases and Homebrew only. MSnip is free for personal use.
+> Official builds are distributed through GitHub Releases. Peekly is free for personal use.
 
 **Requirements & permissions**: macOS 14 Sonoma or later (Apple offline translation requires macOS 15+). **Screen Recording** is required; **Accessibility** is optional (enables UI-control snapping, scrolling auto-scroll, floating selection translate button, in-place paste-back, IDE terminal detection, and hotkey conflict takeover).
-
-<details>
-<summary><b>Build from source (optional)</b></summary>
-
-Requires Xcode Command Line Tools (`xcode-select --install`):
-
-```bash
-git clone https://github.com/xy-tuoren/MSnip.git
-cd MSnip
-bash scripts/install.sh --rebuild
-```
-
-Run `bash scripts/setup-cert.sh` once to create a persistent local signing certificate so rebuilds keep your permissions.
-
-</details>
 
 <a id="faq"></a>
 ## FAQ
@@ -255,7 +241,7 @@ Run `bash scripts/setup-cert.sh` once to create a persistent local signing certi
 <details>
 <summary><strong>macOS says the app is damaged or from an unidentified developer</strong></summary>
 
-Browser-downloaded builds are not Apple-notarized yet, so macOS adds a quarantine flag. Run `xattr -cr /Applications/MSnip.app` once to open normally. Homebrew installs and builds from source skip this automatically.
+Browser-downloaded builds are not Apple-notarized yet, so macOS adds a quarantine flag. Run `xattr -cr /Applications/Peekly.app` once to open normally. Builds from source skip this automatically.
 
 </details>
 
@@ -270,7 +256,7 @@ Everyday updates and restarts preserve your permissions. If you rebuild from sou
 <details>
 <summary><strong>Why doesn’t the floating translate button appear in some apps or webpages?</strong></summary>
 
-1. Enable MSnip in **System Settings › Privacy & Security › Accessibility**, then turn on **Show floating button on text selection** in **Settings › OCR & Translate**.
+1. Enable Peekly in **System Settings › Privacy & Security › Accessibility**, then turn on **Show floating button on text selection** in **Settings › OCR & Translate**.
 2. Drag across text or double-click a word, then release.
 3. The floating icon reads selections via Accessibility without touching your clipboard. In apps that don't expose selections to Accessibility, press `⌥X` instead (password fields, remote desktop, and VMs are intentionally skipped). For images or scanned pages, use `⌥D`.
 
@@ -279,28 +265,28 @@ Everyday updates and restarts preserve your permissions. If you rebuild from sou
 <details>
 <summary><strong>Does it go online, upload screenshots, or collect data?</strong></summary>
 
-No accounts, no analytics, and captures stay on your Mac. Network requests only happen in three cases: (1) when you actively invoke a configured cloud/LLM translation, OCR, or math endpoint (including built-in keyless Google Translate); (2) loading a pinned, integrity-checked KaTeX script from jsDelivr in the math window (nothing uploaded; falls back to offline MathML); (3) checking GitHub once for the latest version when you open Settings or expand the menu bar after a 10-minute cooldown (ETag reuse, zero idle polling). Local logs in `~/Library/Logs/MSnip` (~1 MB max, no screenshots/text/keys) never leave your Mac unless you click Copy Diagnostics.
+No accounts, no analytics, and captures stay on your Mac. Network requests only happen in three cases: (1) when you actively invoke a configured cloud/LLM translation, OCR, or math endpoint (including built-in keyless Google Translate); (2) loading a pinned, integrity-checked KaTeX script from jsDelivr in the math window (nothing uploaded; falls back to offline MathML); (3) checking GitHub once for the latest version when you open Settings or expand the menu bar after a 10-minute cooldown (ETag reuse, zero idle polling). Local logs in `~/Library/Logs/Peekly` (~1 MB max, no screenshots/text/keys) never leave your Mac unless you click Copy Diagnostics.
 
 </details>
 
 <details>
 <summary><strong>Will shortcuts conflict with Snipaste or PixPin?</strong></summary>
 
-Open **Settings › Shortcuts** to scan for conflicts and let MSnip take priority, switch among 4 built-in presets, or record custom shortcuts.
+Open **Settings › Shortcuts** to scan for conflicts and let Peekly take priority, switch among 4 built-in presets, or record custom shortcuts.
 
 </details>
 
 <details>
 <summary><strong>How is it only ~3 MB, and why does Activity Monitor show more than 15 MB?</strong></summary>
 
-MSnip uses only built-in macOS frameworks, compiles with `-Osize`, LLVM Outliner, symbol stripping, procedural ~40 KB icon, and ~45 KB LZMA-compressed localization (enforced by CI). It launches at ~15 MB; the first time each window or tool opens, macOS builds font, icon, and color caches (~23 MB after captures, 51–62 MB after using every feature, flat on repeated use, 0 leaks). See the [full memory report](docs/MEMORY.md).
+Peekly uses only built-in macOS frameworks, compiles with `-Osize`, LLVM Outliner, symbol stripping, procedural ~40 KB icon, and ~45 KB LZMA-compressed localization (enforced by CI). It launches at ~15 MB; the first time each window or tool opens, macOS builds font, icon, and color caches (~23 MB after captures, 51–62 MB after using every feature, flat on repeated use, 0 leaks). See the [full memory report](docs/MEMORY.md).
 
 </details>
 
 <details>
 <summary><strong>Can I use it commercially? Why not MIT?</strong></summary>
 
-MSnip uses [PolyForm Noncommercial 1.0.0](LICENSE): source-available and free for personal, research, and noncommercial use. Commercial resale, rebranding, or bundling into paid products requires written permission — contact via [GitHub Issues](https://github.com/xy-tuoren/MSnip/issues).
+Peekly uses [PolyForm Noncommercial 1.0.0](LICENSE): source-available and free for personal, research, and noncommercial use. Commercial resale, rebranding, or bundling into paid products requires written permission — contact via [GitHub Issues](https://github.com/BryanHoo/Peekly/issues).
 
 </details>
 
@@ -312,13 +298,13 @@ MSnip uses [PolyForm Noncommercial 1.0.0](LICENSE): source-available and free fo
 Works with Raycast, Alfred, Shortcuts, and scripts (external capture triggers always open the interactive overlay):
 
 ```bash
-open "msnip://capture"     # also translate, ocr, silent-ocr, shelf, long, record, pin, settings
-# Or trigger a running instance: MSnip --enter=ocr|shelf|long|video|pin
+open "peekly://capture"     # also translate, ocr, silent-ocr, shelf, long, record, pin, settings
+# Or run /Applications/Peekly.app/Contents/MacOS/Peekly --enter=ocr
 ```
 
 #### Architecture &amp; build commands
 
-Zero third-party dependencies: UI-free algorithms live in `MSnipCore` and AppKit UI lives in `MSnip`. CI enforces `≤ 800` lines per file and runs **3,580+ unit test assertions**.
+Zero third-party dependencies: UI-free algorithms live in `MSnipCore` and AppKit UI lives in `Sources/MSnip`. CI enforces `≤ 800` lines per file and runs **3,580+ unit test assertions**.
 
 ```bash
 swift build                          # compile check
@@ -339,6 +325,6 @@ bash scripts/bundle.sh --arch x86_64 # cross-compile Intel build (~4–5 MB unpa
 
 ## Feedback & License
 
-- Found a bug or have an idea? [Open an issue](https://github.com/xy-tuoren/MSnip/issues) (attaching **Settings › General › Copy Diagnostics** helps a lot).
-- Thanks to the [LINUX DO](https://linux.do/) community for feedback and suggestions, and to the native macOS tools that inspired MSnip.
+- Found a bug or have an idea? [Open an issue](https://github.com/BryanHoo/Peekly/issues) (attaching **Settings › General › Copy Diagnostics** helps a lot).
+- Thanks to the [LINUX DO](https://linux.do/) community for feedback and suggestions, and to the native macOS tools that inspired Peekly.
 - **License**: [PolyForm Noncommercial License 1.0.0](LICENSE) (`PolyForm-Noncommercial-1.0.0`, source-available) — free for personal, research, and noncommercial use; commercial use or redistribution requires written permission.

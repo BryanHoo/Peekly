@@ -87,7 +87,7 @@ public struct CaptureWatermarkConfig: Codable, Equatable, Sendable {
     /// 供水印渲染使用的最终文本：去首尾空白，空文案回落为 `MSnip`，开启「附加日期」时自动拼 ` · yyyy.MM.dd`
     public func resolvedText(now: Date = Date()) -> String {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        let base = trimmed.isEmpty ? "MSnip" : trimmed
+        let base = trimmed.isEmpty ? "Peekly" : trimmed
         guard includeDate else { return base }
         return "\(base) · \(Self.formatDate(now))"
     }

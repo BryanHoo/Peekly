@@ -89,12 +89,6 @@
     line-height: 1;
     color: #0b1220;
   }
-  .brand-zh {
-    font-size: 22px;
-    font-weight: 600;
-    color: #64748b;
-    letter-spacing: 0.5px;
-  }
   .brand-eyebrow {
     font-size: 14px;
     font-weight: 600;
@@ -150,6 +144,7 @@
     color: #64748b;
   }
   .footer .site {
+    text-decoration: none;
     color: #0f172a;
     font-family: ui-monospace, "SF Mono", Menlo, monospace;
     font-weight: 700;
@@ -221,11 +216,10 @@
   <div class="layout">
     <div class="left">
       <div class="brand-row">
-        <img class="brand-icon" src="../msnip-icon.png" alt="MSnip icon">
+        <img class="brand-icon" src="../peekly-icon.png" alt="Peekly icon">
         <div class="brand-text">
           <div class="brand-name-line">
-            <span class="brand-name">MSnip</span>
-            <span class="brand-zh" id="brand-zh" style="display:none">麦截</span>
+            <span class="brand-name">Peekly</span>
           </div>
           <div class="brand-eyebrow" id="eyebrow">macOS 14+ · Native Swift · Free for Personal Use</div>
         </div>
@@ -242,7 +236,7 @@
       </div>
 
       <div class="footer">
-        <span class="site">msnip.online</span>
+        <a class="site" href="https://github.com/BryanHoo/Peekly">github.com/BryanHoo/Peekly</a>
         <span class="sep">·</span>
         <span id="footer-meta">Apple Silicon &amp; Intel</span>
       </div>
@@ -250,7 +244,7 @@
 
     <div class="right">
       <div class="shot-wrap">
-        <img id="shot-img" src="../showcase/hero-en.png" alt="MSnip screenshot and in-place translation">
+        <img id="shot-img" src="../showcase/hero-en.png" alt="Peekly screenshot and in-place translation">
       </div>
     </div>
   </div>
@@ -268,7 +262,6 @@
     if (lang === 'zh') {
       document.documentElement.lang = 'zh-CN';
       document.body.classList.add('zh');
-      document.getElementById('brand-zh').style.display = '';
       document.getElementById('eyebrow').textContent = 'macOS 14+ · 纯原生 Swift · 个人免费';
       document.getElementById('headline').innerHTML = '<span class="accent">约 3 MB</span> 的原生 Mac<br>截图与翻译工具';
       document.getElementById('points').innerHTML = [

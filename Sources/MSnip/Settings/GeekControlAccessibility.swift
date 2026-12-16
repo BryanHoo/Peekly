@@ -524,9 +524,9 @@ extension GeekBrandTitleView {
     override func accessibilityRole() -> NSAccessibility.Role? { onVersionClick != nil ? .button : .staticText }
     override func accessibilityLabel() -> String? {
         if let update = availableUpdateVersion {
-            return "MSnip \(versionText), \(L("有新版本 v%@", update))"
+            return "Peekly \(versionText), \(L("有新版本 v%@", update))"
         }
-        return "MSnip \(versionText)"
+        return "Peekly \(versionText)"
     }
     override func accessibilityHelp() -> String? {
         if let update = availableUpdateVersion {

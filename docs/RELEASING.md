@@ -6,7 +6,6 @@
 2. 用 Developer ID 签名，开启加固运行时和安全时间戳。
 3. 提交 Apple 公证并把公证票据盖章进 App。
 4. 上传到一个草稿 Release。
-5. 提一个更新 `Casks/msnip.rb` 的 PR。
 
 在下面的配置做完之前，这个 workflow 显示为「跳过」，原来的发版方式不受影响。
 
@@ -38,24 +37,23 @@
      | `NOTARY_KEY_ID` | API Key 的 Key ID |
      | `NOTARY_ISSUER_ID` | Issuer ID |
 
-2. **允许 workflow 创建 PR：** Settings › Actions › General › Workflow permissions，勾选 **Allow GitHub Actions to create and approve pull requests**。自动开 Cask PR 需要这一项。
-3. **打开发版开关：** Settings › Secrets and variables › Actions › Variables，新建仓库变量 `MSNIP_RELEASE_SIGNING`，值为 `true`。不设这个变量，workflow 就不会运行。
-4. **处理本机副本：** 把本机的 `.p12` 和 `.p8` 存进密码管理器，然后删除。
+2. **打开发版开关：** Settings › Secrets and variables › Actions › Variables，新建仓库变量 `MSNIP_RELEASE_SIGNING`，值为 `true`。不设这个变量，workflow 就不会运行。
+3. **处理本机副本：** 把本机的 `.p12` 和 `.p8` 存进密码管理器，然后删除。
 
 ### 3. 本机（可选）
 
 - **在本机打公证包：** 先把公证凭据存进钥匙串，再用 `--release` 构建。
   ```bash
-  xcrun notarytool store-credentials msnip-notary \
+  xcrun notarytool store-credentials peekly-notary \
     --key AuthKey_XXXXXXXXXX.p8 --key-id <Key ID> --issuer <Issuer ID>
-  MSNIP_NOTARY_PROFILE=msnip-notary bash scripts/bundle.sh --release --arch arm64   # Intel 版换成 --arch x86_64
+  MSNIP_NOTARY_PROFILE=peekly-notary bash scripts/bundle.sh --release --arch arm64   # Intel 版换成 --arch x86_64
   ```
 - **日常构建也用 Developer ID 证书签名（推荐）：** 在 `~/.zshrc` 里加一行：
   ```bash
   export MSNIP_SIGN_IDENTITY="Developer ID Application: 名字 (TEAMID)"
   ```
   - 这样本机编译版和正式版的签名身份一致，两者来回安装时不用重新授予「屏幕录制」和「辅助功能」。
-  - 从现在的「MSnip Local Signer」切换过来后，需要重新授权一次。
+  - 从现在的「Peekly Local Signer」切换过来后，需要重新授权一次。
   - 本机构建不需要公证。
 
 ## 每次发版
@@ -64,21 +62,19 @@
 2. **打标签并推送：** `git tag v1.0.0 && git push origin v1.0.0`。不要先用 `gh release create` 建 Release，workflow 会自己建草稿。
 3. **批准运行：** 在 Actions › Release 里批准 `release` 环境，然后等它跑完。编译加两次公证大约需要 15–30 分钟。
 4. **发布 Release：** 在 Releases 页面打开草稿，补上更新说明后发布。
-5. **合并 Cask PR：** 合并自动创建的「build: update Homebrew Cask to v1.0.0」PR。**一定要在第 4 步之后合并**：草稿里的安装包外部下载不到，提前合并会让 brew 安装失败。
 
 **公证失败时：**
 - Job 日志里会打印 Apple 返回的公证日志。
 - 如果代码没改，只是网络或 Apple 服务的临时问题，直接 Re-run 即可。
 - 如果需要改代码，改完后删除这个标签再重新打标签推送。
-- workflow 只会覆盖草稿 Release 里的安装包。已经发布的 Release 会被拒绝覆盖，否则 Cask 里的 SHA256 会失效。
+- workflow 只会覆盖草稿 Release 里的安装包。
 
 ## 第一个公证版需要顺带做的事
 
-- **README：** 在 `README.md` 和 `README_ZH.md` 里删掉 `xattr -cr` 和「ad-hoc 签名」相关的说明和常见问题，改成下载解压后直接打开。Homebrew 段落里「用 `xattr -cr` 清除隔离属性」那句也要删掉。
+- **README：** 在 `README.md` 和 `README_ZH.md` 里删掉 `xattr -cr` 和「ad-hoc 签名」相关的说明和常见问题，改成下载解压后直接打开。
 - **Release 说明：** 写明从旧版本升级后，要重新授予一次「屏幕录制」和「辅助功能」，因为签名身份从 ad-hoc 换成了 Developer ID。
-  - 如果系统设置里 MSnip 的开关是打开的但不生效，先用 − 删掉这一项，再重新添加。
+  - 如果系统设置里 Peekly 的开关是打开的但不生效，先用 − 删掉这一项，再重新添加。
   - 之后的版本不用再授权。
-- **Cask：** 不用手动处理，Cask PR 会自动删掉 `postflight` 里的 `xattr -cr`。
 
 ## 到期、泄露与安全
 

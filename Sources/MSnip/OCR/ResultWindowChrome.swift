@@ -210,7 +210,7 @@ enum ResultWindowChrome {
         button.symbolName = alwaysOnTop ? "pin.fill" : "pin"
         button.toolTip = alwaysOnTop
             ? L("当前已置顶浮于其他窗口上方（点击取消置顶）")
-            : L("置顶此窗口（当前为常规层级：使用 MSnip 时仍在贴图上方，切到其他应用后不再浮在上面；点击恢复始终置顶）")
+            : L("置顶此窗口（当前为常规层级：使用 Peekly 时仍在贴图上方，切到其他应用后不再浮在上面；点击恢复始终置顶）")
     }
 
     @MainActor

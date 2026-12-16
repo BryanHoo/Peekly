@@ -1,0 +1,4 @@
+schemaVersion: 1
+# 该仓库以 Package.swift 为入口，使用 SwiftPM 构建和运行可执行目标。
+enabledWorkflows:
+  - swift-package

@@ -420,10 +420,10 @@ enum AppConfigPortability {
     static func exportConfigInteractive(_ config: AppConfig) {
         let panel = NSSavePanel()
         let df = DateFormatter(); df.dateFormat = "yyyyMMdd"
-        panel.nameFieldStringValue = "MSnip-config-\(df.string(from: Date())).json"
+        panel.nameFieldStringValue = "Peekly-config-\(df.string(from: Date())).json"
         panel.allowedContentTypes = [.json]
         panel.canCreateDirectories = true
-        panel.title = L("导出 MSnip 配置文件（不含任何 API 密钥）")
+        panel.title = L("导出 Peekly 配置文件（不含任何 API 密钥）")
         NSApp.activate(ignoringOtherApps: true)
         guard panel.runModal() == .OK, let url = panel.url else { return }
 
@@ -451,14 +451,14 @@ enum AppConfigPortability {
         panel.allowedContentTypes = [.json]
         panel.allowsMultipleSelection = false
         panel.canChooseDirectories = false
-        panel.title = L("选择 MSnip 配置文件 (.json)")
+        panel.title = L("选择 Peekly 配置文件 (.json)")
         NSApp.activate(ignoringOtherApps: true)
         guard panel.runModal() == .OK, let url = panel.url else { return nil }
         guard let data = try? Data(contentsOf: url),
               let rawObj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               Self.looksLikeMSnipConfig(rawObj),
               let decoded = try? JSONDecoder().decode(AppConfig.self, from: data) else {
-            ToastHUD.show(message: L("导入失败：文件格式无效或不是 MSnip 配置文件"))
+            ToastHUD.show(message: L("导入失败：文件格式无效或不是 Peekly 配置文件"))
             return nil
         }
         ToastHUD.show(message: L("✓ 已导入配置并即时生效"))
@@ -495,9 +495,9 @@ enum AppConfigPortability {
         let ro = config.recordingOptions
 
         return """
-        MSnip Diagnostic Report
+        Peekly Diagnostic Report
         -----------------------
-        App: MSnip v\(ver) (\(build))
+        App: Peekly v\(ver) (\(build))
         Bundle: \(Bundle.main.bundlePath)
         Architecture: \(arch)
         macOS: \(osVer)

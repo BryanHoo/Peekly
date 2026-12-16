@@ -282,7 +282,7 @@ public enum CaptureImageExporter {
 
 /// 自定义保存文件名模板渲染器（纯值类型公历分量计算，100% 线程安全且不受非公历/12h 系统区域干扰）
 public enum SaveFilenameTemplate {
-    public static let defaultTemplate = "MSnip-{date}-{time}"
+    public static let defaultTemplate = "Peekly-{date}-{time}"
 
     public static func render(
         template rawTemplate: String,
@@ -320,7 +320,7 @@ public enum SaveFilenameTemplate {
             stem = stem.replacingOccurrences(of: token, with: val)
         }
         stem = sanitizeStem(stem)
-        if stem.isEmpty { stem = "MSnip-\(dateStr)-\(timeStr)" }
+        if stem.isEmpty { stem = "Peekly-\(dateStr)-\(timeStr)" }
         if appendMillisIfNoMillis && !hadMillis { stem += "-\(SSS)" }
         let ext = fileExtension.trimmingCharacters(in: CharacterSet(charactersIn: ". \t\n"))
         return ext.isEmpty ? stem : "\(stem).\(ext)"

@@ -307,8 +307,8 @@ extension AppController {
     /// 为纯代码 `.accessory` 菜单栏应用安装标准「编辑」主菜单，使全应用所有输入框（含 API 密钥密文框、文字标注与保存面板）原生支持 `⌘V / ⌘C / ⌘X / ⌘A / ⌘Z / ⌘⇧Z`
     func setupMainMenu() {
         let mainMenu = NSMenu()
-        let appItem = NSMenuItem(); appItem.submenu = NSMenu(title: "MSnip"); mainMenu.addItem(appItem)
-        appItem.submenu?.addActionItem(L("退出 MSnip"), target: self, action: #selector(quitFromSettingsMenu(_:)), key: "q")
+        let appItem = NSMenuItem(); appItem.submenu = NSMenu(title: "Peekly"); mainMenu.addItem(appItem)
+        appItem.submenu?.addActionItem(L("退出 Peekly"), target: self, action: #selector(quitFromSettingsMenu(_:)), key: "q")
         let editItem = mainMenu.addActionItem(L("编辑"))
         let editMenu = NSMenu(title: L("编辑"))
         editMenu.addActionItem(L("撤销"), action: Selector(("undo:")), key: "z")

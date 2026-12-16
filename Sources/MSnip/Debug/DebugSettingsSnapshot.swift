@@ -300,7 +300,7 @@ enum DebugSettingsSnapshot {
 
             let wmPanel = OverlayWatermarkPanelView()
             wmPanel.appearance = app
-            wmPanel.activeStyle = .tiled; wmPanel.includeDate = true; wmPanel.textValue = "@msnip"
+            wmPanel.activeStyle = .tiled; wmPanel.includeDate = true; wmPanel.textValue = "@peekly"
             wmPanel.sizeScaleValue = CaptureWatermarkConfig.sizeScale(forLevel: 100); wmPanel.opacityValue = 1.0
             writePNG(wmPanel, named: "\(suffix)-bar-watermark-panel\(modeSuffix)", to: dir, background: bg)
             wmPanel.sizeScaleValue = CaptureWatermarkConfig.sizeScale(forLevel: 1); wmPanel.opacityValue = CaptureWatermarkConfig.minOpacity
@@ -311,7 +311,7 @@ enum DebugSettingsSnapshot {
             qrBar.item = DetectedBarcode(payload: "https://github.com/op7418/humanizer-zh", box: CGRect(x: 0.1, y: 0.2, width: 0.3, height: 0.3), isQRCode: true)
             writePNG(qrBar, named: "\(suffix)-bar-qr-url\(modeSuffix)", to: dir, background: bg)
             qrBar.disambiguateHost = true
-            qrBar.item = DetectedBarcode(payload: "https://github.com/xy-tuoren/MSnip/releases/latest", box: CGRect(x: 0.1, y: 0.2, width: 0.3, height: 0.3), isQRCode: true)
+            qrBar.item = DetectedBarcode(payload: UpdateCheck.releasesPage.absoluteString, box: CGRect(x: 0.1, y: 0.2, width: 0.3, height: 0.3), isQRCode: true)
             writePNG(qrBar, named: "\(suffix)-bar-qr-url-disambig\(modeSuffix)", to: dir, background: bg)
             qrBar.disambiguateHost = false
             qrBar.item = DetectedBarcode(payload: "WIFI:T:WPA;S:Studio5G;P:pass1234;;", box: CGRect(x: 0.6, y: 0.2, width: 0.3, height: 0.3), isQRCode: true)
@@ -385,7 +385,7 @@ enum DebugSettingsSnapshot {
         - 重构双栏「识字与翻译」浮窗：拆分为独立原文与译文双卡，顶栏精简清爽。
         - 收窄「超过行数 / 超过字数打开双栏」设置行，与上方分段齐平。
         ### 下载说明
-        - Apple 芯片：`MSnip-v1.1.1-macOS-arm64.zip`
+        - Apple 芯片：`Peekly-v1.1.1-macOS-arm64.zip`
         """) ?? ""
         let tipUpdate = FloatingTooltipHUD.debugMakeBubbleView(
             text: "\(L("发现新版本 v%@ · 点击更新", "1.1.1"))\n\n\(sampleNotes)",

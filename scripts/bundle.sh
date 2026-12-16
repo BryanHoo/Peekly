@@ -4,7 +4,8 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT_DIR"
 
-APP_NAME="MSnip"
+APP_NAME="Peekly"
+SWIFT_PRODUCT="MSnip"
 VERSION="1.3.1"
 BUNDLE_ID="top.xy.msnip"
 DIST_DIR="$ROOT_DIR/dist"
@@ -31,7 +32,7 @@ while [ $# -gt 0 ]; do
             ;;
     esac
 done
-# 按芯片分别出包（不再打 Universal）：Apple 芯片包与 Intel 包各自独立，Homebrew 按架构自动选择
+# 按芯片分别出包（不再打 Universal）：Apple 芯片包与 Intel 包各自独立
 case "$TARGET_ARCH" in
     arm64)  SIZE_LIMIT_KB=3686 ;;   # 3.6 MB：放宽 arm64 体积守门红线，为原生性能优化与功能迭代留足余量
     x86_64) SIZE_LIMIT_KB=5120 ;;   # 5.0 MB：Intel 包同样的代码编出来比 arm64 大约三成，留足持续迭代余量
@@ -77,7 +78,7 @@ L10N_LINK_FLAGS=(-Xlinker -sectcreate -Xlinker __TEXT -Xlinker __msnip_l10n -Xli
 BUILD_FLAGS=(
     "${L10N_LINK_FLAGS[@]}"
     --package-path "$PACK_DIR"
-    -c release --product "$APP_NAME"
+    -c release --product "$SWIFT_PRODUCT"
     -Xswiftc -DMSNIP_INDEXED_LOCALIZATION
     -Xswiftc -Osize
     -Xswiftc -gnone
@@ -147,7 +148,7 @@ if [ "$TARGET_ARCH" != "$HOST_ARCH" ]; then
     BUILD_FLAGS+=(--triple "${TARGET_ARCH}-apple-macosx${MIN_MACOS}")
 fi
 swift build "${BUILD_FLAGS[@]}"
-BUILT_SRC="$(swift build "${BUILD_FLAGS[@]}" --show-bin-path)/$APP_NAME"
+BUILT_SRC="$(swift build "${BUILD_FLAGS[@]}" --show-bin-path)/$SWIFT_PRODUCT"
 rm -rf "$DIST_DIR"
 mkdir -p "$MACOS_DIR" "$RES_DIR"
 FINAL_BIN="$DIST_DIR/${APP_NAME}_bin"
@@ -260,14 +261,15 @@ cat > "$CONTENTS/Info.plist" << EOF
             <string>$BUNDLE_ID</string>
             <key>CFBundleURLSchemes</key>
             <array>
+                <string>peekly</string>
                 <string>msnip</string>
             </array>
         </dict>
     </array>
     <key>NSScreenCaptureUsageDescription</key>
-    <string>MSnip 需要屏幕录制权限以捕捉并冻结当前屏幕区域供你圈记和贴图。</string>
+    <string>Peekly 需要屏幕录制权限以捕捉并冻结当前屏幕区域供你圈记和贴图。</string>
     <key>NSMicrophoneUsageDescription</key>
-    <string>MSnip 仅在你主动开启「麦克风旁白」录屏时使用麦克风录制人声。</string>
+    <string>Peekly 仅在你主动开启「麦克风旁白」录屏时使用麦克风录制人声。</string>
 </dict>
 </plist>
 EOF
@@ -296,7 +298,7 @@ if [ "$RELEASE" = "1" ]; then
 elif [ "$LOCAL_CERT" = "1" ]; then
     SIGN_ID="${MSNIP_SIGN_IDENTITY:-}"
     if [ -z "$SIGN_ID" ]; then
-        DETECTED_CERT="$(security find-identity -v -p codesigning 2>/dev/null | awk -F'"' '/MSnip Local Signer|Apple Development/ && !s {print $2; s=1}')"
+        DETECTED_CERT="$(security find-identity -v -p codesigning 2>/dev/null | awk -F'"' '/Peekly Local Signer|MSnip Local Signer|Apple Development/ && !s {print $2; s=1}')"
         SIGN_ID="${DETECTED_CERT:--}"
     fi
     if [ "$SIGN_ID" != "-" ]; then
@@ -307,12 +309,12 @@ elif [ "$LOCAL_CERT" = "1" ]; then
         codesign --force --options runtime --entitlements "$ENTITLEMENTS" --identifier "$BUNDLE_ID" --sign - "$APP_BUNDLE"
     fi
 else
-    # 公开发布（非 --release 公证）默认强制使用 ad-hoc 签名：严禁把仅本机信任的自签名证书 MSnip Local Signer 签进分发包，
+    # 公开发布（非 --release 公证）默认强制使用 ad-hoc 签名：严禁把仅本机信任的自签名证书 Peekly / MSnip Local Signer 签进分发包，
     # 否则其他 Mac 的 macOS TCC 校验不受信任根证书会永远失败，导致用户陷入「反复提示授权」死循环。
     echo "  ✓ 使用通用 ad-hoc 签名（可跨机器正常授权；本机开发免重授权限请走 scripts/install.sh --rebuild）"
     codesign --force --options runtime --entitlements "$ENTITLEMENTS" --identifier "$BUNDLE_ID" --sign - "$APP_BUNDLE"
-    if codesign -dvvv "$APP_BUNDLE" 2>&1 | grep -q "Authority=MSnip Local Signer"; then
-        echo "  ❌ 守门拦截：公开发布包误含本机自签名证书 MSnip Local Signer" >&2
+    if codesign -dvvv "$APP_BUNDLE" 2>&1 | grep -Eq "Authority=(Peekly|MSnip) Local Signer"; then
+        echo "  ❌ 守门拦截：公开发布包误含本机自签名证书 Peekly / MSnip Local Signer" >&2
         exit 1
     fi
 fi

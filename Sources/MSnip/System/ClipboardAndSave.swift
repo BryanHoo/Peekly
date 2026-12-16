@@ -69,10 +69,10 @@ enum ClipboardAndSave {
     }
 
     /// 生成供贴图拖拽直投外部应用（微信/飞书/浏览器/Finder）的临时高清 PNG 文件（自动清理超过 2 小时的旧临时项）
-    static func writeTempPNGFile(cgImage: CGImage, scaleFactor: CGFloat, prefix: String = "MSnip-Pin") -> URL? {
+    static func writeTempPNGFile(cgImage: CGImage, scaleFactor: CGFloat, prefix: String = "Peekly-Pin") -> URL? {
         guard let pngData = encodePNG(cgImage: cgImage, scaleFactor: scaleFactor) else { return nil }
         let fm = FileManager.default
-        let dir = fm.temporaryDirectory.appendingPathComponent("MSnipDrag", isDirectory: true)
+        let dir = fm.temporaryDirectory.appendingPathComponent("PeeklyDrag", isDirectory: true)
         try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
 
         if let urls = try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.contentModificationDateKey]) {
@@ -111,7 +111,7 @@ enum ClipboardAndSave {
         return nil
     }
 
-    /// 解析免弹窗快存目录（优先使用已配置的保存目录，否则默认归档至 `~/Pictures/MSnip`）
+    /// 解析免弹窗快存目录（优先使用已配置的保存目录，否则默认归档至 `~/Pictures/Peekly`）
     static func resolveQuickSaveDirectory(preferred: String?) -> URL {
         let fm = FileManager.default
         if let dir = preferred, !dir.isEmpty, fm.fileExists(atPath: dir) {
@@ -119,7 +119,7 @@ enum ClipboardAndSave {
         }
         let pictures = fm.urls(for: .picturesDirectory, in: .userDomainMask).first
             ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Pictures", isDirectory: true)
-        let target = pictures.appendingPathComponent("MSnip", isDirectory: true)
+        let target = pictures.appendingPathComponent("Peekly", isDirectory: true)
         try? fm.createDirectory(at: target, withIntermediateDirectories: true)
         return target
     }

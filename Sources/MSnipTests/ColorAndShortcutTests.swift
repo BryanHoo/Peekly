@@ -214,7 +214,7 @@ func testShortcutPresetsOverridesAndCanvasSwap() {
         combo: optT, excluding: .capture, ownBindings: ownBindings,
         systemEntries: sysEntries, runningAppEntries: noAppsRunning, carbonExclusiveOccupied: false
     )
-    check(internalHits.first?.owner == "MSnip" && internalHits.first?.severity == .blocking, "应拦截 MSnip 内部重复按键")
+    check(internalHits.first?.owner == "Peekly" && internalHits.first?.severity == .blocking, "应拦截 MSnip 内部重复按键")
 
     let sysHits = HotKeyConflictCatalog.evaluate(
         combo: cmdSpace, excluding: .capture, ownBindings: ownBindings,

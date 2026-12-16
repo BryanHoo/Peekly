@@ -593,7 +593,7 @@ enum OCRLatexTestService {
         activeProfileID: UUID?,
         profiles: [TranslationProviderProfile]
     ) async -> (ok: Bool, message: String) {
-        guard let sample = renderSampleImage(text: "MSnip OCR 123") else { return (false, L("样本图生成失败")) }
+        guard let sample = renderSampleImage(text: "Peekly OCR 123") else { return (false, L("样本图生成失败")) }
         let t0 = CFAbsoluteTimeGetCurrent()
         if config.engineKind == .appleVision {
             let out = await VisionTextExtractor.recognizeTextOnlyOffMain(cgImage: sample)

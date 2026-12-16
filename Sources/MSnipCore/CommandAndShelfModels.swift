@@ -143,7 +143,7 @@ public enum OCRAutoPresentation {
     }
 }
 
-/// 命令行参数与 `msnip://` URL Scheme 统一启动动作（适配 Raycast / Alfred / Apple Shortcuts / 终端联动）
+/// 命令行参数与 `peekly://` URL Scheme 统一启动动作（适配 Raycast / Alfred / Apple Shortcuts / 终端联动）
 public enum MSnipLaunchCommand: String, CaseIterable, Codable, Sendable {
     case capture
     case fullscreen
@@ -174,16 +174,17 @@ public enum MSnipLaunchCommand: String, CaseIterable, Codable, Sendable {
             } else if trimmed.hasPrefix("--") {
                 let val = String(trimmed.dropFirst(2))
                 if let cmd = matchToken(val) { return cmd }
-            } else if trimmed.lowercased().hasPrefix("msnip://"), let url = URL(string: trimmed) {
+            } else if let url = URL(string: trimmed) {
                 if let cmd = parse(url: url) { return cmd }
             }
         }
         return nil
     }
 
-    /// 解析 `msnip://<action>` URL Scheme（如 `msnip://ocr`、`msnip://silent-ocr`、`msnip://shelf`）
+    /// 解析 `peekly://<action>` URL Scheme（如 `peekly://ocr`、`peekly://silent-ocr`、`peekly://shelf`）
     public static func parse(url: URL) -> MSnipLaunchCommand? {
-        guard url.scheme?.lowercased() == "msnip" else { return nil }
+        // 继续接受旧版快捷指令里保存的链接。
+        guard let scheme = url.scheme?.lowercased(), scheme == "peekly" || scheme == "msnip" else { return nil }
         let host = (url.host ?? "").trimmingCharacters(in: CharacterSet(charactersIn: "/"))
         if !host.isEmpty, let cmd = matchToken(host) { return cmd }
         let pathToken = url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
@@ -213,7 +214,7 @@ public enum MSnipLaunchCommand: String, CaseIterable, Codable, Sendable {
         }
     }
 
-    /// 外部渠道（`msnip://` URL Scheme、命令行参数、分布式通知 IPC）无法校验调用方身份，任何本地进程都能借此驱动
+    /// 外部渠道（`peekly://` URL Scheme、命令行参数、分布式通知 IPC）无法校验调用方身份，任何本地进程都能借此驱动
     /// MSnip 已获授权的「屏幕录制」权限。凡会在无用户交互下直接产出屏幕像素的命令，一律降级为需用户在覆盖层中亲手确认的
     /// 交互式截图，杜绝无权限进程借道静默截屏、再从剪贴板或历史缓存中读走画面。
     public var resolvedForExternalTrigger: MSnipLaunchCommand {
@@ -371,7 +372,7 @@ public enum ShelfDynamicIslandDetector {
         "control center", "controlcenter", "dock",
         "notification center", "notificationcenter",
         "spotlight", "textinputmenuagent", "textinputswitcher",
-        "loginwindow", "finder", "msnip"
+        "loginwindow", "finder", "peekly", "msnip"
     ]
 
     private static func isIgnoredWindow(_ w: ShelfExternalWindow) -> Bool {

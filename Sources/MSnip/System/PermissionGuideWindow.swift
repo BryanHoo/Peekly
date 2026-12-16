@@ -113,7 +113,7 @@ final class PermissionGuideController: NSObject, NSWindowDelegate, ReleasableWin
         let w: CGFloat = 342
         let h: CGFloat = 244
         let p = NSPanel(contentRect: NSRect(x: 0, y: 0, width: w, height: h), styleMask: [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: false)
-        p.title = L("开启 MSnip 权限"); p.titleVisibility = .hidden; p.titlebarAppearsTransparent = true
+        p.title = L("开启 Peekly 权限"); p.titleVisibility = .hidden; p.titlebarAppearsTransparent = true
         p.isMovableByWindowBackground = true
         p.standardWindowButton(.miniaturizeButton)?.isHidden = true
         p.standardWindowButton(.zoomButton)?.isHidden = true
@@ -201,7 +201,7 @@ final class PermissionGuideController: NSObject, NSWindowDelegate, ReleasableWin
         let icon = (NSApp.applicationIconImage?.copy() as? NSImage) ?? NSWorkspace.shared.icon(forFile: Bundle.main.bundlePath)
         icon.size = NSSize(width: 34, height: 34); iconView.image = icon
 
-        let title = NSTextField.msnipLabel(L("开启 MSnip 权限"), size: 14.5, weight: .semibold, color: .labelColor)
+        let title = NSTextField.msnipLabel(L("开启 Peekly 权限"), size: 14.5, weight: .semibold, color: .labelColor)
         let sub = NSTextField.msnipLabel(L("点击允许后，从系统设置底部将图标拖入列表"), size: 11.5, color: .secondaryLabelColor, truncate: .byTruncatingTail)
         // 较长译文截断而不是撑宽固定 342pt 的面板（完整文案见提示）
         sub.toolTip = sub.stringValue
@@ -338,7 +338,7 @@ final class PermissionGuideController: NSObject, NSWindowDelegate, ReleasableWin
     }
 
     /// 实测没有权限时，先在后台清掉旧的授权记录，再让用户拖入：
-    /// - ad-hoc 包（下载版、Homebrew）：记录绑定旧版本的 CDHash，升级后列表里开关看着开着却不生效；
+    /// - ad-hoc 包：记录绑定旧版本的 CDHash，升级后列表里开关看着开着却不生效；
     /// - 证书签名包（本机证书、开发者证书）：同一台 Mac 装过 ad-hoc 包时，记录同样绑在那个 CDHash 上，
     ///   之后怎么拨开关都加不上。以前只清 ad-hoc 包，证书签名包会卡在这里
     private nonisolated static func purgeStaleTCCOffMain(bundleID: String, tccService: String) {

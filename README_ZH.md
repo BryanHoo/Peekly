@@ -1,8 +1,8 @@
 <div align="center">
 
-<img src="docs/msnip-icon.png" width="96" alt="MSnip 图标">
+<img src="docs/peekly-icon.png" width="96" alt="Peekly 图标">
 
-# MSnip（麦截）
+# Peekly
 
 **约 3 MB 的纯原生 Swift 截图与翻译工具（零第三方依赖）**
 
@@ -10,8 +10,8 @@
 经典 / 磨砂 / macOS 26–27 原生液态玻璃 · 0% 闲置 CPU · 截图默认不出本机 · 源码公开，个人免费
 
 <p>
-  <a href="https://github.com/xy-tuoren/MSnip/releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/xy-tuoren/MSnip?style=flat-square&label=release&color=0C6EF3"></a>
-  <a href="https://github.com/xy-tuoren/MSnip/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/xy-tuoren/MSnip/ci.yml?style=flat-square&label=CI"></a>
+  <a href="https://github.com/BryanHoo/Peekly/releases"><img alt="Release" src="https://img.shields.io/github/v/release/BryanHoo/Peekly?style=flat-square&label=release&color=0C6EF3"></a>
+  <a href="https://github.com/BryanHoo/Peekly/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/BryanHoo/Peekly/ci.yml?style=flat-square&label=CI"></a>
   <a href="#和常见截图工具比较"><img alt="Swift 0 Deps" src="https://img.shields.io/badge/Swift-0_Deps-F05138?style=flat-square&logo=swift&logoColor=white"></a>
   <a href="#和常见截图工具比较"><img alt="体积约 3 MB" src="https://img.shields.io/badge/size-~3_MB-16A34A?style=flat-square"></a>
   <img alt="macOS 14+" src="https://img.shields.io/badge/macOS-14%2B-111827?style=flat-square&logo=apple&logoColor=white">
@@ -19,13 +19,13 @@
   <a href="https://linux.do/"><img alt="LINUX DO" src="https://img.shields.io/badge/LINUX_DO-Community-1677FF?style=flat-square"></a>
 </p>
 
-[**🌐 官网**](https://msnip.online/) · [**⬇️ 快速安装**](#快速安装) · [功能对比](#和常见截图工具比较) · [产品全览](#操作实录) · [核心功能](#核心功能) · [常见问题](#常见问题) · [English](README.md)
+[**GitHub**](https://github.com/BryanHoo/Peekly) · [**⬇️ 快速安装**](#快速安装) · [功能对比](#和常见截图工具比较) · [产品全览](#操作实录) · [核心功能](#核心功能) · [常见问题](#常见问题) · [English](README.md)
 
 </div>
 
 <br/>
 
-[![按 ⌥A 精准吸附代码与诊断面板，快速红框箭头标注、一键离线打码 API Key 与邮箱、原位离线翻译报错，复制后在终端按 ⌘V 直接贴出 PNG 文件路径](docs/showcase/hero.gif)](https://msnip.online/)
+[![按 ⌥A 精准吸附代码与诊断面板，快速红框箭头标注、一键离线打码 API Key 与邮箱、原位离线翻译报错，复制后在终端按 ⌘V 直接贴出 PNG 文件路径](docs/showcase/hero.gif)](docs/showcase/README.md)
 
 <p align="center"><sub>8 秒一镜到底：<code>⌥A</code> 智能吸附面板 → 标注 → 本机一键打码 API Key 与邮箱 → 原位离线翻译报错 → 终端按 <code>⌘V</code> 直接贴出 PNG 路径供 Claude Code / Codex 读取（聊天与文档里自动贴原图）。</sub></p>
 
@@ -33,11 +33,12 @@
 ## 快速安装
 
 ```bash
-brew tap xy-tuoren/msnip https://github.com/xy-tuoren/MSnip
-brew install --cask xy-tuoren/msnip/msnip
+git clone https://github.com/BryanHoo/Peekly.git
+cd Peekly
+bash scripts/install.sh --rebuild
 ```
 
-<sub>推荐方式：自动识别 Apple / Intel 芯片并免除首次打开隔离提示（后续升级执行 <code>brew upgrade --cask msnip</code>）。手动下载压缩包可前往 <a href="https://github.com/xy-tuoren/MSnip/releases/latest">GitHub Releases</a>（完整说明见 <a href="#安装">直接下载与权限</a>）。</sub>
+需要先安装 Xcode 命令行工具（`xcode-select --install`）。如果正在运行原版应用，请先退出。首个版本发布后，也可从 [GitHub Releases](https://github.com/BryanHoo/Peekly/releases) 下载。
 
 <a id="和常见截图工具比较"></a>
 ## 功能与性能对比
@@ -45,12 +46,12 @@ brew install --cask xy-tuoren/msnip/msnip
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/showcase/footprint-zh-dark.svg" />
   <source media="(prefers-color-scheme: light)" srcset="docs/showcase/footprint-zh-light.svg" />
-  <img src="docs/showcase/footprint-zh-light.svg" width="100%" alt="MSnip 约 3 MB 体积对比、内部文件占比与常驻性能实测" />
+  <img src="docs/showcase/footprint-zh-light.svg" width="100%" alt="Peekly 约 3 MB 体积对比、内部文件占比与常驻性能实测" />
 </picture>
 
 只调用 macOS 自带框架（AppKit、ScreenCaptureKit、Vision、VideoToolbox、Accelerate、Translation），不打包 Electron、Qt、ONNX 或 `ffmpeg`。刚启动约 15 MB 内存（日常截图后约 23 MB，闲置 0% CPU，0 泄漏）；离线 Vision 识字与扫码跑在独立子进程里，闲置 25 秒自动退出把内存全部还给系统（[完整内存实测](docs/MEMORY_ZH.md)）。
 
-| | macOS 自带 | Shottr | Snipaste | CleanShot X | PixPin | **MSnip** |
+| | macOS 自带 | Shottr | Snipaste | CleanShot X | PixPin | **Peekly** |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
 | **价格** | 免费 | 免费 / $12 | 免费 / Pro $8.99 起 | $35（含 1 年更新） | 免费 / 会员 ¥80/年 | **个人免费** |
 | **体积与技术栈** | 系统内置 | ~2–3 MB · Swift | ~37 MB · Qt | ~70 MB · Swift | ~280 MB · Qt / ONNX | **约 3 MB · 原生 Swift（0 依赖）** |
@@ -69,9 +70,9 @@ brew install --cask xy-tuoren/msnip/msnip
 <a id="操作实录"></a>
 ## 产品全览
 
-<a href="https://msnip.online/"><img src="docs/showcase/bento-zh.png" width="100%" alt="MSnip 产品全览：截图原位覆盖翻译、划词与多引擎并行对照、双向滚动长截图、同屏多二维码与快捷水印" /></a>
+<a href="docs/showcase/README.md"><img src="docs/showcase/bento-zh.png" width="100%" alt="Peekly 产品全览：截图原位覆盖翻译、划词与多引擎并行对照、双向滚动长截图、同屏多二维码与快捷水印" /></a>
 
-<p align="center"><sub>体验互动滑块与 60fps 高清视频演示 → <a href="https://msnip.online/"><b>msnip.online</b></a> · <a href="docs/showcase/README.md">完整双语实录图库</a> · 教程：<a href="https://msnip.online/guides/mac-scrolling-screenshot/">滚动长截图</a> · <a href="https://msnip.online/guides/mac-screenshot-translate/">截图原位翻译</a> · <a href="https://msnip.online/guides/claude-code-paste-image/">Claude Code / Codex 贴图</a></sub></p>
+<p align="center"><sub><a href="docs/showcase/README.md">完整双语实录图库</a></sub></p>
 
 <details>
 <summary><b>展开各项交互动图实录（14 组：原位翻译 · 输入框直译 · 贴图 · 长截图 · 录屏 · 表格 OCR · 公式 · 暂存架拼图）</b></summary>
@@ -184,26 +185,26 @@ brew install --cask xy-tuoren/msnip/msnip
 <table>
   <tr>
     <td width="50%" valign="top">
-      <a id="msnip-settings-general"></a>
+      <a id="peekly-settings-general"></a>
       <b>通用</b> · 系统权限、外观与保存位置<br/><br/>
-      <img src="docs/msnip-settings.png" width="100%" alt="通用设置"/>
+      <img src="docs/peekly-settings.png" width="100%" alt="通用设置"/>
     </td>
     <td width="50%" valign="top">
-      <a id="msnip-settings-shortcuts"></a>
+      <a id="peekly-settings-shortcuts"></a>
       <b>快捷键</b> · 预设、录键与冲突体检<br/><br/>
-      <img src="docs/msnip-settings-shortcuts.png" width="100%" alt="快捷键设置"/>
+      <img src="docs/peekly-settings-shortcuts.png" width="100%" alt="快捷键设置"/>
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <a id="msnip-settings-ocr"></a>
+      <a id="peekly-settings-ocr"></a>
       <b>识字与翻译</b> · 展示方式与窗口位置<br/><br/>
-      <img src="docs/msnip-settings-ocr.png" width="100%" alt="识字与翻译设置"/>
+      <img src="docs/peekly-settings-ocr.png" width="100%" alt="识字与翻译设置"/>
     </td>
     <td width="50%" valign="top">
-      <a id="msnip-settings-services"></a>
+      <a id="peekly-settings-services"></a>
       <b>模型与服务</b> · Apple 离线、大模型与云接口<br/><br/>
-      <img src="docs/msnip-settings-services.png" width="100%" alt="模型与服务设置"/>
+      <img src="docs/peekly-settings-services.png" width="100%" alt="模型与服务设置"/>
     </td>
   </tr>
 </table>
@@ -223,32 +224,17 @@ brew install --cask xy-tuoren/msnip/msnip
 <a id="安装"></a>
 ## 直接下载与系统权限
 
-前往 [GitHub Releases](https://github.com/xy-tuoren/MSnip/releases/latest) 下载对应芯片压缩包（左上角苹果菜单 ›「关于本机」）：
+发布后可前往 [GitHub Releases](https://github.com/BryanHoo/Peekly/releases) 下载对应芯片压缩包（左上角苹果菜单 ›「关于本机」）：
 
-- `MSnip-v*-macOS-arm64.zip`：Apple 芯片（M1 及以上，解压约 3 MB）
-- `MSnip-v*-macOS-x86_64.zip`：Intel 芯片（解压约 4–5 MB）
+- `Peekly-v*-macOS-arm64.zip`：Apple 芯片（M1 及以上，解压约 3 MB）
+- `Peekly-v*-macOS-x86_64.zip`：Intel 芯片（解压约 4–5 MB）
 
-解压拖入「应用程序」即可。浏览器直下包暂未经过 Apple 公证，首次打开若提示「已损坏」或「无法验证开发者」，在终端执行一次 `xattr -cr /Applications/MSnip.app` 即可；后续可在应用内一键下载、校验签名并自动重启升级。
+解压拖入「应用程序」即可。浏览器直下包暂未经过 Apple 公证，首次打开若提示「已损坏」或「无法验证开发者」，在终端执行一次 `xattr -cr /Applications/Peekly.app` 即可；后续可在应用内一键下载、校验签名并自动重启升级。
 
 > [!IMPORTANT]
-> 官方下载渠道只有 GitHub Releases 和 Homebrew。MSnip 对个人免费，如在别处付费购买请申请退款。
+> 官方安装包通过 GitHub Releases 发布。Peekly 对个人免费，如在别处付费购买请申请退款。
 
 **系统与权限**：支持 macOS 14 Sonoma 及以上（Apple 离线翻译需 macOS 15+）。仅**屏幕录制**为必需权限；**辅助功能**为可选（开启后支持控件级吸附、长截图自动滚动、网页划词悬浮译标、译文原地回填、终端识别与冲突热键接管）。
-
-<details>
-<summary><b>从源码编译（可选）</b></summary>
-
-需要 Xcode Command Line Tools（`xcode-select --install`）：
-
-```bash
-git clone https://github.com/xy-tuoren/MSnip.git
-cd MSnip
-bash scripts/install.sh --rebuild
-```
-
-经常重编可先运行一次 `bash scripts/setup-cert.sh` 生成本机固定签名证书，后续升级免重授权限。
-
-</details>
 
 <a id="常见问题"></a>
 ## 常见问题
@@ -256,7 +242,7 @@ bash scripts/install.sh --rebuild
 <details>
 <summary><strong>首次打开提示「已损坏，无法打开」或「无法验证开发者」？</strong></summary>
 
-浏览器下载的包暂未经过 Apple 公证，macOS 会附加隔离标记。在终端运行一次 `xattr -cr /Applications/MSnip.app` 即可正常打开；用 Homebrew 安装或从源码编译不会遇到该提示。
+浏览器下载的包暂未经过 Apple 公证，macOS 会附加隔离标记。在终端运行一次 `xattr -cr /Applications/Peekly.app` 即可正常打开；从源码编译不会遇到该提示。
 
 </details>
 
@@ -271,7 +257,7 @@ bash scripts/install.sh --rebuild
 <details>
 <summary><strong>为什么有些网页或应用选了字，悬浮译标却没出现？</strong></summary>
 
-1. 在系统「隐私与安全性 › 辅助功能」中允许 MSnip，并在「设置 › 识字与翻译」开启「选中文字后显示悬浮译标」。
+1. 在系统「隐私与安全性 › 辅助功能」中允许 Peekly，并在「设置 › 识字与翻译」开启「选中文字后显示悬浮译标」。
 2. 用鼠标拖选文字或双击选词后松开。
 3. 悬浮译标通过辅助功能读取选区、不碰剪贴板；对未暴露辅助功能选区的应用，保留选区直接按 `⌥X` 即可（密码框、远程桌面与虚拟机会主动跳过）。图片或扫描件请使用 `⌥D` 框选翻译。
 
@@ -280,28 +266,28 @@ bash scripts/install.sh --rebuild
 <details>
 <summary><strong>会联网、上传截图或收集数据吗？</strong></summary>
 
-无账号、无埋点，截图默认不出本机。仅在三种情况下联网：① 主动使用你配置的在线翻译（含内置免 Key Google 翻译）、OCR 或公式接口；② 打开公式窗口时从 jsDelivr 加载固定版本、带完整性校验的 KaTeX 脚本（不上传公式，离线回退 MathML）；③ 打开设置或展开菜单栏超过 10 分钟冷却时向 GitHub 查询一次最新版本号（复用 ETag，待机零轮询）。本机 `~/Library/Logs/MSnip` 日志（约 1 MB 以内，不含截图/文本/密钥）仅在你点击「复制诊断信息」时才会导出。
+无账号、无埋点，截图默认不出本机。仅在三种情况下联网：① 主动使用你配置的在线翻译（含内置免 Key Google 翻译）、OCR 或公式接口；② 打开公式窗口时从 jsDelivr 加载固定版本、带完整性校验的 KaTeX 脚本（不上传公式，离线回退 MathML）；③ 打开设置或展开菜单栏超过 10 分钟冷却时向 GitHub 查询一次最新版本号（复用 ETag，待机零轮询）。本机 `~/Library/Logs/Peekly` 日志（约 1 MB 以内，不含截图/文本/密钥）仅在你点击「复制诊断信息」时才会导出。
 
 </details>
 
 <details>
 <summary><strong>已经装了 Snipaste / PixPin 等截图工具，会冲突吗？</strong></summary>
 
-在「设置 › 快捷键」里点冲突体检即可查看占用并让 MSnip 优先接管，也可切换 4 套内置预设或自定义录键。
+在「设置 › 快捷键」里点冲突体检即可查看占用并让 Peekly 优先接管，也可切换 4 套内置预设或自定义录键。
 
 </details>
 
 <details>
 <summary><strong>为什么只有约 3 MB？为什么活动监视器里内存比 15 MB 高？</strong></summary>
 
-MSnip 只调用 macOS 自带框架，编译启用 `-Osize`、LLVM Outliner 与符号裁剪，图标约 40 KB，多语 LZMA 词表共约 45 KB（CI 强制校验体积红线）。刚启动约 15 MB，首次打开各类界面时系统会建立字体、图标和色彩缓存（日常截图后约 23 MB，用过全部功能后实测 51–62 MB，重复使用不涨，0 泄漏）。详见 [内存实测](docs/MEMORY_ZH.md)。
+Peekly 只调用 macOS 自带框架，编译启用 `-Osize`、LLVM Outliner 与符号裁剪，图标约 40 KB，多语 LZMA 词表共约 45 KB（CI 强制校验体积红线）。刚启动约 15 MB，首次打开各类界面时系统会建立字体、图标和色彩缓存（日常截图后约 23 MB，用过全部功能后实测 51–62 MB，重复使用不涨，0 泄漏）。详见 [内存实测](docs/MEMORY_ZH.md)。
 
 </details>
 
 <details>
 <summary><strong>可以商用吗？为什么不是 MIT？</strong></summary>
 
-采用 [PolyForm Noncommercial 1.0.0](LICENSE) 协议：源码公开，个人学习、研究和非商业使用免费；不允许未经授权的商业售卖、换皮分发或集成到付费产品。需要商业授权请通过 [GitHub Issues](https://github.com/xy-tuoren/MSnip/issues) 联系。
+采用 [PolyForm Noncommercial 1.0.0](LICENSE) 协议：源码公开，个人学习、研究和非商业使用免费；不允许未经授权的商业售卖、换皮分发或集成到付费产品。需要商业授权请通过 [GitHub Issues](https://github.com/BryanHoo/Peekly/issues) 联系。
 
 </details>
 
@@ -313,13 +299,13 @@ MSnip 只调用 macOS 自带框架，编译启用 `-Osize`、LLVM Outliner 与�
 支持 Raycast、Alfred、快捷指令与脚本调用（外部触发截图始终弹出交互确认界面）：
 
 ```bash
-open "msnip://capture"     # 也支持 translate、ocr、silent-ocr、shelf、long、record、pin、settings
-# 唤起运行中实例：MSnip --enter=ocr|shelf|long|video|pin
+open "peekly://capture"     # 也支持 translate、ocr、silent-ocr、shelf、long、record、pin、settings
+# 或运行 /Applications/Peekly.app/Contents/MacOS/Peekly --enter=ocr
 ```
 
 #### 构建与架构
 
-零第三方依赖：核心算法位于 `MSnipCore`（独立可测），AppKit 接入层位于 `MSnip`；CI 守门单文件 `≤ 800` 行并运行 **3,580+ 项单测断言**。
+零第三方依赖：核心算法位于 `MSnipCore`（独立可测），AppKit 接入层位于 `Sources/MSnip`；CI 守门单文件 `≤ 800` 行并运行 **3,580+ 项单测断言**。
 
 ```bash
 swift build                          # 编译检查
@@ -340,6 +326,6 @@ bash scripts/bundle.sh --arch x86_64 # 交叉编译 Intel 版（解压约 4–5 
 
 ## 反馈、鸣谢与许可协议
 
-- 遇到问题或有建议欢迎 [提 Issue](https://github.com/xy-tuoren/MSnip/issues)（附上「设置 › 通用 › 复制诊断信息」便于定位）。
+- 遇到问题或有建议欢迎 [提 Issue](https://github.com/BryanHoo/Peekly/issues)（附上「设置 › 通用 › 复制诊断信息」便于定位）。
 - 感谢 [LINUX DO](https://linux.do/) 社区各位佬友的反馈与建议，也感谢 macOS 效率工具生态中众多优秀作品的启发。
 - **许可协议**：采用 [PolyForm Noncommercial License 1.0.0](LICENSE)（SPDX：`PolyForm-Noncommercial-1.0.0`，源码公开）——允许个人、研究与非商业免费使用与保留声明的非商业分享；未经书面授权禁止商用、售卖、换皮分发或集成到付费产品。

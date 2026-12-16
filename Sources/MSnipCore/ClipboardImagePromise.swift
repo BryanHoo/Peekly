@@ -279,13 +279,13 @@ public final class ClipboardFileBox: @unchecked Sendable {
 
         let fm = FileManager.default
         // 使用系统临时目录（macOS 下为 /var/folders/.../T/，无论用户名是否含空格均无空格）
-        let dir = fm.temporaryDirectory.appendingPathComponent("MSnipClipboard", isDirectory: true)
+        let dir = fm.temporaryDirectory.appendingPathComponent("PeeklyClipboard", isDirectory: true)
         try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
         pruneStaleFiles(in: dir)
 
         let df = DateFormatter()
         df.dateFormat = "yyyyMMdd-HHmmss-SSS"
-        let outURL = dir.appendingPathComponent("MSnip-\(df.string(from: Date())).png")
+        let outURL = dir.appendingPathComponent("Peekly-\(df.string(from: Date())).png")
         do {
             try pngData.write(to: outURL, options: .atomic)
         } catch {

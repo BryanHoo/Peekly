@@ -213,9 +213,9 @@ public enum HotKeyConflictCatalog {
         for (action, bound) in ownBindings where action != slot && bound == combo {
             results.append(HotKeyConflict(
                 severity: .blocking,
-                owner: "MSnip",
+                owner: "Peekly",
                 shortBadge: L("同「%@」冲突", action.title),
-                detailMessage: L("%@ 已被 MSnip「%@」占用", combo.displayString, action.title),
+                detailMessage: L("%@ 已被 Peekly「%@」占用", combo.displayString, action.title),
                 requiresDoublePressConfirm: false
             ))
         }

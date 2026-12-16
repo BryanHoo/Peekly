@@ -13,7 +13,7 @@
   <text x="34" y="60" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Helvetica Neue', sans-serif" font-size="11" fill="#8B949E">Shorter is lighter · Public macOS app sizes</text>
   
     <rect x="26" y="73" width="426" height="47" rx="10" fill="#12263F" stroke="#1F6FEB" stroke-width="1"/>
-    <text x="38" y="90" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Helvetica Neue', sans-serif" font-size="13" font-weight="700" fill="#58A6FF">MSnip</text>
+    <text x="38" y="90" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Helvetica Neue', sans-serif" font-size="13" font-weight="700" fill="#58A6FF">Peekly</text>
     <text x="38" y="108" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Helvetica Neue', sans-serif" font-size="10.5" fill="#8B949E">~2 MB zip · Pure Swift · 0 dependencies</text>
     <rect x="136" y="82" width="182" height="8" rx="4" fill="#1B3354"/>
     <rect x="136" y="82" width="8" height="8" rx="4" fill="url(#msnipGrad)"/>

@@ -6,7 +6,7 @@ import MSnipCore
 /// 检查更新与应用内一键更新：
 /// - 仅在打开设置面板、点击设置窗左上角版本号，或展开状态栏菜单且距上次检查超过 10 分钟时向 GitHub 查询最新正式版，平时常驻待机不联网；
 /// - 点击更新前若缓存已超出 30 秒，会先轻量核对一次 `releases/latest`，确保连续发版后直接下载并安装最新版本；
-/// - 非 Homebrew 且安装路径可写时，直接在应用内下载当前芯片安装包，完成 SHA-256 / 签名 / 架构校验后原子替换并重启，免去手动下载与 `xattr`。
+/// - 安装路径可写时，直接在应用内下载当前芯片安装包，完成 SHA-256 / 签名 / 架构校验后原子替换并重启，免去手动下载与 `xattr`。
 @MainActor
 final class UpdateChecker {
     enum Outcome {
@@ -48,12 +48,6 @@ final class UpdateChecker {
         return ts > 0 ? Date(timeIntervalSince1970: ts) : nil
     }
 
-    /// 用 Homebrew 安装的，更新时提示 `brew upgrade` 而不是绕过 Cask 覆盖应用
-    static var installedViaHomebrew: Bool {
-        ["/opt/homebrew/Caskroom/msnip", "/usr/local/Caskroom/msnip"].contains { FileManager.default.fileExists(atPath: $0) }
-    }
-    static let homebrewUpgradeCommand = "brew upgrade --cask msnip"
-
     func start() {
         guard currentVersion != nil else { return }
         restoreLastResult()
@@ -78,7 +72,7 @@ final class UpdateChecker {
     }
 
     func canInstallInPlace(for release: ReleaseInfo) -> Bool {
-        guard !Self.installedViaHomebrew, currentVersion != nil, release.asset != nil else { return false }
+        guard currentVersion != nil, release.asset != nil else { return false }
         let appURL = Bundle.main.bundleURL
         guard UpdateCheck.isSelfReplaceable(bundlePath: appURL.path) else { return false }
         let fm = FileManager.default
@@ -95,7 +89,7 @@ final class UpdateChecker {
 
         var request = URLRequest(url: UpdateCheck.latestReleaseAPI, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
-        request.setValue("MSnip/\(currentVersion)", forHTTPHeaderField: "User-Agent")
+        request.setValue("Peekly/\(currentVersion)", forHTTPHeaderField: "User-Agent")
         let cached = cachedRelease()
         // 仅当缓存里已存有安装包资产与更新摘要记录时才复用 ETag，确保老版本升级后自动补全 SHA-256、直链与更新说明
         if cached?.asset != nil, defaults.bool(forKey: Key.latestNotesChecked),
@@ -133,23 +127,19 @@ final class UpdateChecker {
         }
     }
 
-    /// 统一更新入口：点击更新前若缓存超过新鲜期先核对一次 `releases/latest` 防止安装过时包；直接下载版可写时原地原子替换，Homebrew 或受限路径回退发布页
+    /// 统一更新入口：点击更新前若缓存超过新鲜期先核对一次 `releases/latest` 防止安装过时包；安装路径可写时原子替换，受限路径回退发布页
     func performUpdate(for target: ReleaseInfo? = nil) {
-        if Self.installedViaHomebrew {
-            openReleasePage()
-            return
-        }
         if isInstalling {
             if let release = target ?? available {
                 if isDownloadingPhase {
                     ToastHUD.showProgress(
-                        message: L("正在下载 MSnip %@…", release.version.description),
+                        message: L("正在下载 Peekly %@…", release.version.description),
                         subtitle: L("正在下载更新，请稍候…"),
                         progress: lastProgressFraction
                     )
                 } else {
                     ToastHUD.showProgress(
-                        message: L("正在校验并安装 MSnip %@…", release.version.description),
+                        message: L("正在校验并安装 Peekly %@…", release.version.description),
                         subtitle: L("完成后将自动校验并重启"),
                         progress: 1.0
                     )
@@ -201,14 +191,7 @@ final class UpdateChecker {
         installInPlace(release: release, asset: asset)
     }
 
-    /// 打开发布页；Homebrew 安装的同时把升级命令复制到剪贴板
     func openReleasePage(for release: ReleaseInfo? = nil) {
-        if Self.installedViaHomebrew {
-            ClipboardAndSave.copyText(Self.homebrewUpgradeCommand)
-            ToastHUD.show(message: L("已复制更新命令，粘贴到终端运行"), subtitle: Self.homebrewUpgradeCommand, essential: true)
-            NSWorkspace.shared.open(UpdateCheck.releasesPage)
-            return
-        }
         let isFresh = !UpdateCheck.isDue(lastCheck: lastCheckedDate, now: Date(), interval: UpdateCheck.menuRefreshInterval)
         let targetURL = release?.pageURL ?? (isFresh ? available?.pageURL : nil) ?? UpdateCheck.releasesPage
         NSWorkspace.shared.open(targetURL)
@@ -224,7 +207,7 @@ final class UpdateChecker {
         lastProgressFraction = 0.02
         let versionLabel = release.version.description
         ToastHUD.showProgress(
-            message: L("正在下载 MSnip %@…", versionLabel),
+            message: L("正在下载 Peekly %@…", versionLabel),
             subtitle: L("正在连接下载服务器…"),
             progress: 0.02
         )
@@ -245,7 +228,7 @@ final class UpdateChecker {
             do {
                 try FileManager.default.createDirectory(at: stageDir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
                 var req = URLRequest(url: asset.downloadURL, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30)
-                req.setValue("MSnip/\(verStr)", forHTTPHeaderField: "User-Agent")
+                req.setValue("Peekly/\(verStr)", forHTTPHeaderField: "User-Agent")
                 let zipURL = stageDir.appendingPathComponent("update.zip")
                 let fallbackSize = asset.size
                 try await Self.downloadWithProgress(request: req, destinationURL: zipURL, configuration: cfg) { [weak self] written, expected in
@@ -264,7 +247,7 @@ final class UpdateChecker {
                     }
                     self.lastProgressFraction = frac
                     ToastHUD.showProgress(
-                        message: L("正在下载 MSnip %@…", versionLabel),
+                        message: L("正在下载 Peekly %@…", versionLabel),
                         subtitle: sub,
                         progress: frac
                     )
@@ -273,7 +256,7 @@ final class UpdateChecker {
                 self?.isDownloadingPhase = false
                 self?.lastProgressFraction = 1.0
                 ToastHUD.showProgress(
-                    message: L("正在校验并安装 MSnip %@…", versionLabel),
+                    message: L("正在校验并安装 Peekly %@…", versionLabel),
                     subtitle: L("完成后将自动校验并重启"),
                     progress: 1.0
                 )
@@ -298,7 +281,7 @@ final class UpdateChecker {
                 MSnipLog.info(.app, "In-app update installed: \(release.version)")
                 self?.clearCachedRelease()
                 self?.setAvailable(nil)
-                ToastHUD.show(message: L("✓ 更新已就绪，正在重启 MSnip…"), essential: true)
+                ToastHUD.show(message: L("✓ 更新已就绪，正在重启 Peekly…"), essential: true)
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
                     MSnipRelauncher.relaunch()
                 }
@@ -357,9 +340,9 @@ final class UpdateChecker {
         }
 
         // 3) 核验包身份、版本号、目标芯片架构与代码签名
-        let stagedAppURL = extractDir.appendingPathComponent("MSnip.app", isDirectory: true)
+        let stagedAppURL = extractDir.appendingPathComponent("Peekly.app", isDirectory: true)
         let plistURL = stagedAppURL.appendingPathComponent("Contents/Info.plist")
-        let binURL = stagedAppURL.appendingPathComponent("Contents/MacOS/MSnip")
+        let binURL = stagedAppURL.appendingPathComponent("Contents/MacOS/Peekly")
         guard let plistData = try? Data(contentsOf: plistURL),
               let plist = (try? PropertyListSerialization.propertyList(from: plistData, format: nil)) as? [String: Any],
               plist["CFBundleIdentifier"] as? String == "top.xy.msnip",
@@ -390,7 +373,7 @@ final class UpdateChecker {
             _ = try fm.replaceItemAt(
                 targetAppURL,
                 withItemAt: stagedAppURL,
-                backupItemName: "MSnip.app.update-backup",
+                backupItemName: "Peekly.app.update-backup",
                 options: .usingNewMetadataOnly
             )
         } catch {

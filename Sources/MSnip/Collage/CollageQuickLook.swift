@@ -27,7 +27,7 @@ final class CollageQuickLook: NSObject, @preconcurrency QLPreviewPanelDataSource
         if let obs = panelResizeObserver { NotificationCenter.default.removeObserver(obs) }
     }
 
-    static var rootFolder: URL { FileManager.default.temporaryDirectory.appendingPathComponent("MSnipQuickLook", isDirectory: true) }
+    static var rootFolder: URL { FileManager.default.temporaryDirectory.appendingPathComponent("PeeklyQuickLook", isDirectory: true) }
     var hasItems: Bool { !urls.isEmpty }
 
     /// 写好临时文件后打开快速查看；面板已打开时直接换成这组图片
@@ -121,7 +121,7 @@ final class CollageQuickLook: NSObject, @preconcurrency QLPreviewPanelDataSource
         titles.enumerated().map { i, raw in
             let clean = raw.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-")
                 .trimmingCharacters(in: .whitespacesAndNewlines)
-            let name = clean.isEmpty ? "MSnip" : clean
+            let name = clean.isEmpty ? "Peekly" : clean
             return (titles.count > 1 ? "\(i + 1) · \(name)" : name) + ".png"
         }
     }

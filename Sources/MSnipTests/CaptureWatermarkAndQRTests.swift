@@ -17,7 +17,7 @@ func testCaptureWatermarkAndQR() {
     let withDate = CaptureWatermarkConfig(preferredStyle: .tiled, text: "", opacity: 1.8, sizeScale: 9.0, includeDate: true)
     check(abs(withDate.opacity - 1.0) < 0.001, "过高透明度应钳位至 1.0")
     check(abs(withDate.sizeScale - CaptureWatermarkConfig.maxSizeScale) < 0.001, "过大缩放比例应钳位至 maxSizeScale")
-    check(withDate.resolvedText(now: fixedDate) == "MSnip · 2026.12.07", "空文案开启附加日期应拼出 MSnip · yyyy.MM.dd")
+    check(withDate.resolvedText(now: fixedDate) == "Peekly · 2026.12.07", "空文案开启附加日期应拼出 Peekly · yyyy.MM.dd")
     let customDate = CaptureWatermarkConfig(preferredStyle: .corner, text: "内部文档", opacity: 0.65, sizeScale: 1.4, includeDate: true)
     check(customDate.resolvedText(now: fixedDate) == "内部文档 · 2026.12.07", "自定义文案附加日期格式应正确")
 
@@ -186,7 +186,7 @@ func testCaptureWatermarkAndQR() {
     check(DetectedBarcode(payload: "x", box: .zero).overlayRect(in: sel) == .zero, "空框不应映射出有效矩形")
 
     // 4) 二维码载荷语义解析：URL / Wi-Fi（含转义）/ 邮箱 / 电话 / 危险协议拦截 / 纯文本
-    let urlParsed = ParsedBarcodePayload.parse("https://github.com/xy-tuoren/MSnip/releases/latest")
+    let urlParsed = ParsedBarcodePayload.parse("https://github.com/BryanHoo/Peekly/releases/latest")
     if case .url(let u, let hostDisplay, _) = urlParsed {
         check(u.host == "github.com" && hostDisplay.hasPrefix("github.com/"), "HTTPS 链接应解析出域名与精简路径")
         check(urlParsed.openableURL == u && urlParsed.primaryCopyValue == u.absoluteString, "链接主复制值与打开 URL 应一致")

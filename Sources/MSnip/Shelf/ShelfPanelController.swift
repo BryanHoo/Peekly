@@ -141,7 +141,7 @@ final class ShelfPanelController {
         if triggerMode != .alwaysShown && !isPinnedOpen && !fromHotkey {
             if interactiveActivityToken == nil {
                 let opts: ProcessInfo.ActivityOptions = [.userInteractive, .latencyCritical]
-                interactiveActivityToken = ProcessInfo.processInfo.beginActivity(options: opts, reason: "MSnip Top Shelf Hover Tracking")
+                interactiveActivityToken = ProcessInfo.processInfo.beginActivity(options: opts, reason: "Peekly Top Shelf Hover Tracking")
             }
         } else {
             endInteractiveActivity()
@@ -601,7 +601,7 @@ extension ShelfPanelController {
         let oldStyle = GeekTheme.currentSurfaceStyle
         defer { GeekTheme.currentSurfaceStyle = oldStyle }
         let items = (1...15).map {
-            ShelfCardItem.custom(ShelfCustomItem(kind: .text, title: "#\($0)", textContent: "MSnip \($0)"))
+            ShelfCardItem.custom(ShelfCustomItem(kind: .text, title: "#\($0)", textContent: "Peekly \($0)"))
         }
         shelf.ensurePanelBuilt()
         guard let host = shelf.panel?.contentView, let root = shelf.rootView, let rail = shelf.railView,

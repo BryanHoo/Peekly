@@ -1,8 +1,8 @@
-# MSnip Memory Measurements
+# Peekly Memory Measurements
 
 English · [简体中文](MEMORY_ZH.md)
 
-This page records MSnip's measured memory use before and after each feature. Every number is `phys_footprint`, the value shown in the Memory column of Activity Monitor.
+This page records Peekly's measured memory use before and after each feature. Every number is `phys_footprint`, the value shown in the Memory column of Activity Monitor.
 
 ## Summary
 
@@ -14,7 +14,7 @@ This page records MSnip's measured memory use before and after each feature. Eve
 
 - Memory rises only the first time each feature is used. Repeated use does not add more.
 - `leaks` was run 5 times and found 0 leaks every time.
-- When a feature ends or a window closes, all of MSnip's own objects are freed. What remains is macOS system caches.
+- When a feature ends or a window closes, all of Peekly's own objects are freed. What remains is macOS system caches.
 
 ## Setup and method
 
@@ -22,7 +22,7 @@ This page records MSnip's measured memory use before and after each feature. Eve
 - **System**: macOS 27.2, Apple silicon
 - **Display**: one external 1080p display (1x) with a table-based color profile
 - **Build**: development build after v1.2.5
-- **Method**: each feature was used from start to finish 2–6 times. Memory was recorded while the window was open and again 12 seconds after it closed. Features were started with `msnip://` links; selections, scrolling, and key presses were scripted.
+- **Method**: each feature was used from start to finish 2–6 times. Memory was recorded while the window was open and again 12 seconds after it closed. Features were started with `peekly://` links; selections, scrolling, and key presses were scripted.
 - **Tools** (all built into macOS):
   - `footprint -p`: total footprint
   - `heap`: allocations by object type
@@ -34,11 +34,11 @@ This page records MSnip's measured memory use before and after each feature. Eve
 | Program | Memory |
 |---|---|
 | Minimal AppKit program with only a menu bar icon | 12 MB |
-| MSnip just launched (menu bar icon, global shortcuts, Shelf hover strip) | 15 MB |
-| MSnip after 34 minutes idle | 15 MB |
+| Peekly just launched (menu bar icon, global shortcuts, Shelf hover strip) | 15 MB |
+| Peekly after 34 minutes idle | 15 MB |
 | Minimal AppKit program with one window (a label, a button, an SF Symbols icon) | 20 MB |
 
-Idle MSnip uses 3 MB more than a minimal menu bar program and 5 MB less than a minimal program showing one simple window.
+Idle Peekly uses 3 MB more than a minimal menu bar program and 5 MB less than a minimal program showing one simple window.
 
 ## 2. Captures only
 
@@ -89,12 +89,12 @@ Offline OCR, QR detection, and redaction run in a separate helper process (`--vi
 | After recognition finishes | 15–31 MB |
 | After a QR-only scan | ~15 MB |
 
-The helper exits after 25 seconds of idle time and returns all of its memory to macOS. Restarting it costs little: macOS keeps the compiled models on disk, so the first OCR in a new helper takes 0.44–0.53 s against 0.35 s in a running one. Only the first OCR after installing MSnip, updating macOS or clearing caches compiles the models (about 20 s), and MSnip does that in the background about 45 s after launch.
+The helper exits after 25 seconds of idle time and returns all of its memory to macOS. Restarting it costs little: macOS keeps the compiled models on disk, so the first OCR in a new helper takes 0.44–0.53 s against 0.35 s in a running one. Only the first OCR after installing Peekly, updating macOS or clearing caches compiles the models (about 20 s), and Peekly does that in the background about 45 s after launch.
 
 ## 5. Leaks and cleanup
 
 - **No leaks**: `leaks` was run 5 times, all with 0 leaks: twice in run 1, once after scrolling capture in run 2, and twice on the latest build.
-- **MSnip's own objects**: after every feature had been used, only 30 live objects remained, 5.7 KB in total:
+- **Peekly's own objects**: after every feature had been used, only 30 live objects remained, 5.7 KB in total:
   - the main controller, shortcut and Shelf monitors;
   - empty slots for Settings and other windows (the windows themselves were destroyed).
 
@@ -118,7 +118,7 @@ At the same moment the heap listed 44 MB, by source:
 
 | Source | Listed size | Notes |
 |---|---|---|
-| System framework objects | 13.5 MB | Strings and dictionaries, SF Symbols vector data (~2.5 MB), Objective-C method caches, Swift type metadata, GPU shaders, fonts, and so on. MSnip's own objects are 5.7 KB of this |
+| System framework objects | 13.5 MB | Strings and dictionaries, SF Symbols vector data (~2.5 MB), Objective-C method caches, Swift type metadata, GPU shaders, fonts, and so on. Peekly's own objects are 5.7 KB of this |
 | ColorSync color transform tables | 11.7 MB | 44 blocks of 272 KB each, used to convert colors between windows and the display. A separate test found a cap of about 135 blocks (37 MB), after which old ones are evicted. Rechecked half an hour later, they used only ~3.7 MB |
 | Image-sized buffers | ~9 MB | Rechecked half an hour later, the remaining blocks had 0 resident |
 | Other untyped buffers | ~10 MB | System buffers that cannot be attributed to an object type |
@@ -139,10 +139,10 @@ These caches are built the first time a kind of window appears and reused after 
 ## Reproduce it yourself
 
 ```bash
-P=$(pgrep -x -P 1 MSnip)        # main process; without -P 1 the OCR helper is included too
+P=$(pgrep -x -P 1 Peekly)        # main process; without -P 1 the OCR helper is included too
 footprint -p $P | head -3       # total footprint, matching Activity Monitor's Memory column
 leaks $P | grep 'leaks for'     # leak check
-heap $P | awk '$NF=="MSnip"'    # MSnip's own live objects
+heap $P | awk '$NF=="Peekly"'    # Peekly's own live objects
 vmmap --summary $P              # resident, dirty, and compressed memory by type
 ```
 

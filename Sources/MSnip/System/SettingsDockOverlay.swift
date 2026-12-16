@@ -78,7 +78,7 @@ private final class SettingsAccessoryCardView: NSView {
         ]
         let str = NSMutableAttributedString(string: L("拖入上方列表开启"), attributes: reg)
         str.append(NSAttributedString(string: (pane == .screenRecording) ? L("屏幕录制") : L("辅助功能"), attributes: bold))
-        str.append(NSAttributedString(string: L("（若已有 MSnip 请先点「-」移除再重加）"), attributes: reg))
+        str.append(NSAttributedString(string: L("（若已有 Peekly 请先点「-」移除再重加）"), attributes: reg))
         promptLabel.attributedStringValue = str
         promptLabel.toolTip = str.string
     }

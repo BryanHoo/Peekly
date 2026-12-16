@@ -336,7 +336,7 @@ extension RecordingTrimWindowController {
             : L("正在导出 %@…", outFormat.badgeTitle)
 
         let outURL = srcURL.deletingLastPathComponent()
-            .appendingPathComponent("MSnip-edit-\(Int(Date().timeIntervalSince1970 * 1000)).\(outFormat.rawValue)")
+            .appendingPathComponent("Peekly-edit-\(Int(Date().timeIntervalSince1970 * 1000)).\(outFormat.rawValue)")
         let activePlan = plan
 
         exportTask = Task { [weak self] in

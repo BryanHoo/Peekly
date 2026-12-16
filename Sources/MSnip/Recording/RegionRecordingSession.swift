@@ -151,11 +151,11 @@ final class RegionRecordingSession {
         var activeOptions = recordingOptions
         let wantMic = (fmt == .mp4 && recordingOptions.captureMicrophone && MicrophoneCapture.isAuthorized)
         activeOptions.captureMicrophone = wantMic
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("MSnipClips", isDirectory: true)
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("PeeklyClips", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         Self.pruneStaleTempClips(in: dir)
         let stamp = Int(Date().timeIntervalSince1970 * 1000)
-        let outURL = dir.appendingPathComponent("MSnip-\(stamp).\(fmt.rawValue)")
+        let outURL = dir.appendingPathComponent("Peekly-\(stamp).\(fmt.rawValue)")
 
         let scale = max(1.0, screen.backingScaleFactor)
         let mp4Size = activeOptions.mp4Resolution.scaledEvenSize(
@@ -514,7 +514,7 @@ extension RegionRecordingSession {
         let dirURL = ClipboardAndSave.resolveQuickSaveDirectory(preferred: saveDirHint)
         try? FileManager.default.createDirectory(at: dirURL, withIntermediateDirectories: true)
         let df = DateFormatter(); df.dateFormat = "yyyyMMdd-HHmmss-SSS"
-        let dst = dirURL.appendingPathComponent("MSnip-\(df.string(from: Date())).\(format.rawValue)")
+        let dst = dirURL.appendingPathComponent("Peekly-\(df.string(from: Date())).\(format.rawValue)")
         do {
             try FileManager.default.copyItem(at: tempURL, to: dst)
         } catch {
@@ -528,7 +528,7 @@ extension RegionRecordingSession {
     func promptSaveMedia(tempURL: URL, format: RecordingFormat) -> (url: URL, dir: String)? {
         let panel = NSSavePanel()
         let df = DateFormatter(); df.dateFormat = "yyyyMMdd-HHmmss"
-        panel.nameFieldStringValue = "MSnip-\(df.string(from: Date())).\(format.rawValue)"
+        panel.nameFieldStringValue = "Peekly-\(df.string(from: Date())).\(format.rawValue)"
         panel.allowedContentTypes = [format == .gif ? .gif : .mpeg4Movie]
         panel.canCreateDirectories = true
         panel.level = .modalPanel

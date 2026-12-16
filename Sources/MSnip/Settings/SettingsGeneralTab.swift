@@ -82,19 +82,19 @@ extension TranslationSettingsWindow {
         }
         modeControls.languagePill = addDropdownRow(
             L("界面语言"), row: 2, width: 160, symbol: "globe", items: MSnipInterfaceLanguage.allCases.map(\.nativeName),
-            tip: L("切换 MSnip 的界面语言（重启后生效）；「跟随系统」时按 macOS 首选语言自动选择"), in: baseCard
+            tip: L("切换 Peekly 的界面语言（重启后生效）；「跟随系统」时按 macOS 首选语言自动选择"), in: baseCard
         ) { idx in
             let all = MSnipInterfaceLanguage.allCases
             guard all.indices.contains(idx), all[idx] != MSnipInterfaceLanguage.current() else { return }
             MSnipInterfaceLanguage.apply(all[idx])
-            ToastHUD.show(message: L("界面语言将在重启 MSnip 后切换"), actionTitle: L("立即重启 ›"), essential: true) {
+            ToastHUD.show(message: L("界面语言将在重启 Peekly 后切换"), actionTitle: L("立即重启 ›"), essential: true) {
                 MSnipRelauncher.relaunch()
             }
         }
         loginSwitch = addSwitchRow(L("开机自动启动"), row: 3, in: baseCard) { on in _ = LaunchAtLoginManager.setEnabled(on) }
         menuBarIconSwitch = addBoolSwitchRow(
             L("在菜单栏中显示"), row: 4, isOn: true,
-            tip: L("隐藏后快捷键仍然有效；在启动台或访达中再次打开 MSnip 即可回到设置"), in: baseCard, \.showMenuBarIcon
+            tip: L("隐藏后快捷键仍然有效；在启动台或访达中再次打开 Peekly 即可回到设置"), in: baseCard, \.showMenuBarIcon
         )
         tipsSwitch = addBoolSwitchRow(L("截图时显示快捷键提示"), row: 5, in: baseCard, \.showShortcutTips)
         autoSnapSwitch = addBoolSwitchRow(
@@ -110,10 +110,10 @@ extension TranslationSettingsWindow {
         let openW = openDirBtn.widthFitting(atLeast: 56), chooseW = chooseBtn.widthFitting(atLeast: 56)
         let openX = cardW - insetX - openW
         let chooseX = openX - 8 - chooseW
-        saveDirPathLabel = .msnipLabel("~/Pictures/MSnip", size: 12.0, color: GeekTheme.inkSecondary, align: .right, mono: true, truncate: .byTruncatingMiddle)
+        saveDirPathLabel = .msnipLabel("~/Pictures/Peekly", size: 12.0, color: GeekTheme.inkSecondary, align: .right, mono: true, truncate: .byTruncatingMiddle)
         saveDirPathLabel.usesSingleLineMode = true
         saveDirPathLabel.cell?.truncatesLastVisibleLine = true
-        saveDirPathLabel.toolTip = "~/Pictures/MSnip"
+        saveDirPathLabel.toolTip = "~/Pictures/Peekly"
         GeekTheme.placeCentered(saveDirPathLabel, x: 124, width: max(80, chooseX - 124 - 14), centerY: rowH * 7 + rowH * 0.5)
         saveDirPathLabel.autoresizingMask = [.width]
         baseCard.addSubview(saveDirPathLabel)
@@ -465,7 +465,7 @@ extension TranslationSettingsWindow {
         modeControls.recordCursorSwitch = addBoolSwitchRow(L("录屏显示鼠标光标"), row: 3, isOn: true, in: recCard, \.recordingOptions.showsCursor)
         modeControls.recordAudioSwitch = addBoolSwitchRow(
             L("MP4 录制系统音频"), row: 4,
-            tip: L("仅对 MP4 生效（ScreenCaptureKit 原生内录系统声音，自动排除 MSnip 自身提示音）"), in: recCard, \.recordingOptions.captureSystemAudio
+            tip: L("仅对 MP4 生效（ScreenCaptureKit 原生内录系统声音，自动排除 Peekly 自身提示音）"), in: recCard, \.recordingOptions.captureSystemAudio
         )
         modeControls.recordMicSwitch = addSwitchRow(
             L("MP4 录制麦克风旁白"), row: 5,
@@ -499,7 +499,7 @@ extension TranslationSettingsWindow {
                     self?.modeControls.recordMicSwitch?.isOn = false
                     ToastHUD.show(
                         message: L("未获得麦克风权限"),
-                        subtitle: L("请在「系统设置 › 隐私与安全性 › 麦克风」中允许 MSnip"),
+                        subtitle: L("请在「系统设置 › 隐私与安全性 › 麦克风」中允许 Peekly"),
                         actionTitle: L("打开设置 ›"),
                         essential: true,
                         onAction: {
@@ -662,9 +662,9 @@ extension TranslationSettingsWindow {
         }
 
         bakCard.addHairline(atY: rowH)
-        let diagTip = L("复制系统版本、芯片架构、屏幕拓扑、权限状态、近期崩溃报告与最近运行日志到剪贴板，便于反馈问题（不含密钥、截图或识别内容；日志只存于本机 ~/Library/Logs/MSnip）")
+        let diagTip = L("复制系统版本、芯片架构、屏幕拓扑、权限状态、近期崩溃报告与最近运行日志到剪贴板，便于反馈问题（不含密钥、截图或识别内容；日志只存于本机 ~/Library/Logs/Peekly）")
         addRowLabel(L("诊断信息与日志"), y: rowH, height: rowH, in: bakCard, toolTip: diagTip)
-        placeBakBtn(logBtn, x: leftBtnX, y: rowH + segY, tip: L("在访达中显示本地运行日志 msnip.log")) { DiagnosticLogging.revealLogFile() }
+        placeBakBtn(logBtn, x: leftBtnX, y: rowH + segY, tip: L("在访达中显示本地运行日志 peekly.log")) { DiagnosticLogging.revealLogFile() }
         placeBakBtn(diagBtn, x: rightBtnX, y: rowH + segY) { [weak self] in
             ClipboardAndSave.copyText(AppConfigPortability.buildDiagnosticReport(config: self?.appConfigProvider?() ?? AppConfig()))
             ToastHUD.show(message: L("✓ 已复制诊断信息（含最近日志）到剪贴板"))

@@ -2,13 +2,13 @@ import AppKit
 import Foundation
 import MSnipCore
 
-/// 应用层诊断日志接入：启动时挂载 `~/Library/Logs/MSnip/msnip.log`、捕获未处理的 Objective-C 异常，
+/// 应用层诊断日志接入：启动时挂载 `~/Library/Logs/Peekly/peekly.log`、捕获未处理的 Objective-C 异常，
 /// 并为「复制诊断信息」拼装最近日志与崩溃报告摘要（只在用户主动复制时才离开本机）。
 enum DiagnosticLogging {
     static let logDirectory: URL = FileManager.default
         .urls(for: .libraryDirectory, in: .userDomainMask)[0]
-        .appendingPathComponent("Logs/MSnip", isDirectory: true)
-    static var logFileURL: URL { logDirectory.appendingPathComponent("msnip.log") }
+        .appendingPathComponent("Logs/Peekly", isDirectory: true)
+    static var logFileURL: URL { logDirectory.appendingPathComponent("peekly.log") }
 
     /// 诊断信息中附带的最近日志行数（约 15 KB，便于直接粘贴进 GitHub Issue）
     static let reportLogLineLimit = 120
@@ -32,10 +32,10 @@ enum DiagnosticLogging {
         #else
         let arch = "x86_64"
         #endif
-        MSnipLog.info(.app, "Launch MSnip v\(ver) (\(build)) · macOS \(ProcessInfo.processInfo.operatingSystemVersionString) · \(arch) · displays=\(NSScreen.screens.count)")
+        MSnipLog.info(.app, "Launch Peekly v\(ver) (\(build)) · macOS \(ProcessInfo.processInfo.operatingSystemVersionString) · \(arch) · displays=\(NSScreen.screens.count)")
     }
 
-    /// 最近 `days` 天内系统为 MSnip 生成的崩溃/卡死报告（文件名与时间，最新在前）
+    /// 最近 `days` 天内系统为 Peekly 生成的崩溃/卡死报告（文件名与时间，最新在前）
     static func recentCrashReports(days: Int = 14, limit: Int = 5) -> [(name: String, date: Date)] {
         let dir = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("Logs/DiagnosticReports", isDirectory: true)
@@ -45,7 +45,7 @@ enum DiagnosticLogging {
         )) ?? []
         return urls.compactMap { url -> (name: String, date: Date)? in
             let name = url.lastPathComponent
-            guard name.hasPrefix("MSnip"), ["ips", "crash", "hang", "spin", "diag"].contains(url.pathExtension.lowercased()),
+            guard name.hasPrefix("Peekly"), ["ips", "crash", "hang", "spin", "diag"].contains(url.pathExtension.lowercased()),
                   let date = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate,
                   date >= cutoff else { return nil }
             return (name, date)

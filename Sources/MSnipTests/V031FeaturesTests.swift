@@ -158,13 +158,14 @@ func testV031Features() {
     } else { check(false, "克隆步骤序号应返回有效新副本") }
     check(copyDoc.undo() && copyDoc.objects.count == 3, "克隆标注应支持单步 ⌘Z 精确撤回")
 
-    // 10) CLI 命令行参数与 msnip:// URL Scheme 直达解析 + OCR 三模式与暂存架模型
+    // 10) CLI 命令行参数与 peekly:// URL Scheme 直达解析 + OCR 三模式与暂存架模型
     check(MSnipLaunchCommand.parse(arguments: ["MSnip", "--enter=ocr"]) == .ocr, "--enter=ocr 应解析为 .ocr")
     check(MSnipLaunchCommand.parse(arguments: ["MSnip", "--enter=video"]) == .record, "--enter=video 应解析为 .record")
     check(MSnipLaunchCommand.parse(arguments: ["MSnip", "--shelf"]) == .shelf, "--shelf 应解析为 .shelf")
     check(MSnipLaunchCommand.parse(arguments: ["MSnip", "--silent-ocr"]) == .silentOCR, "--silent-ocr 应解析为 .silentOCR")
     check(MSnipLaunchCommand.parse(url: URL(string: "msnip://silent-ocr")!) == .silentOCR, "msnip://silent-ocr URL Scheme 应解析为 .silentOCR")
-    check(MSnipLaunchCommand.parse(url: URL(string: "msnip://shelf")!) == .shelf, "msnip://shelf URL Scheme 应解析为 .shelf")
+    check(MSnipLaunchCommand.parse(url: URL(string: "peekly://shelf")!) == .shelf, "peekly://shelf URL Scheme 应解析为 .shelf")
+    check(MSnipLaunchCommand.parse(arguments: ["Peekly", "peekly://ocr"]) == .ocr, "命令行应能直接接收 Peekly 链接")
     check(MSnipLaunchCommand.parse(url: URL(string: "msnip://long")!) == .long, "msnip://long URL Scheme 应解析为 .long")
     check(OCRDefaultPresentation.allCases == [.auto, .silentCopy, .dualPane], "OCR 默认方式依次为自动、静默直拷、双栏面板（页内划词已移除）")
     check(OCRDefaultPresentation(rawValue: "inPlace") == nil, "旧配置里的页内划词解码失败，由配置层回落到自动")
@@ -325,7 +326,7 @@ func testV031Features() {
         ShelfExternalWindow(frame: CGRect(x: 630, y: 944, width: 252, height: 38), layer: 25, ownerName: "控制中心", bundleIdentifier: "com.apple.controlcenter"),
         ShelfExternalWindow(frame: CGRect(x: 630, y: 944, width: 252, height: 38), layer: 25, ownerName: "聚焦", bundleIdentifier: "com.apple.Spotlight"),
         ShelfExternalWindow(frame: CGRect(x: 630, y: 944, width: 252, height: 38), layer: 25, ownerName: "通知中心", bundleIdentifier: "com.apple.notificationcenterui"),
-        ShelfExternalWindow(frame: CGRect(x: 630, y: 944, width: 252, height: 38), layer: 25, ownerName: "MSnip", bundleIdentifier: "top.xy.msnip")
+        ShelfExternalWindow(frame: CGRect(x: 630, y: 944, width: 252, height: 38), layer: 25, ownerName: "Peekly", bundleIdentifier: nil)
     ]
     check(ShelfDynamicIslandDetector.detectedIslandSpanX(on: notchScr, in: benignWindows) == nil,
           "普通应用主窗、系统菜单栏、中英文系统原生组件与 MSnip 自身不应被误判为第三方灵动岛")

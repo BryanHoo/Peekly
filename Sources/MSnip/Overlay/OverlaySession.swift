@@ -83,7 +83,7 @@ final class OverlaySession {
     ) {
         let mouse = NSEvent.mouseLocation
         let actOpts: ProcessInfo.ActivityOptions = [.userInteractive, .latencyCritical]
-        interactiveActivityToken = ProcessInfo.processInfo.beginActivity(options: actOpts, reason: "MSnip Interactive Overlay Capture")
+        interactiveActivityToken = ProcessInfo.processInfo.beginActivity(options: actOpts, reason: "Peekly Interactive Overlay Capture")
         var targetWindowToFocus: OverlayWindow?
 
         for snap in snapshots {

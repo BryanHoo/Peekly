@@ -7,7 +7,7 @@
 //      重新生成后新键的台湾用语才齐全；
 //   3. 用与 MSnipL10n 相同的算法（整条译文优先，否则从左到右取最长规则片段，其余交给 ICU「Hans-Hant」）
 //      转换全部键，与目标译文逐字比对，有任何一条不同即失败。
-// 用法：swift scripts/generate-zh-hant.swift（需先 brew install opencc，从 PATH 中查找）；重复运行结果逐字节相同。
+// 用法：swift scripts/generate-zh-hant.swift（需安装 OpenCC 并确保 opencc 可从 PATH 调用）；重复运行结果逐字节相同。
 import Foundation
 
 func fail(_ message: String) -> Never {
@@ -67,7 +67,7 @@ func apply(_ rules: inout [Phrase], to text: String) -> String {
 
 let pathDirs = (ProcessInfo.processInfo.environment["PATH"] ?? "").split(separator: ":")
 guard let opencc = pathDirs.map({ "\($0)/opencc" }).first(where: FileManager.default.isExecutableFile(atPath:)) else {
-    fail("PATH 中找不到 opencc，请先 brew install opencc")
+    fail("PATH 中找不到 opencc，请先安装 OpenCC")
 }
 
 /// 一次调用 OpenCC s2twp 逐行转换（输入是 .strings 转义写法，行内没有换行）

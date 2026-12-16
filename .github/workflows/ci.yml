@@ -1,18 +1,16 @@
 name: CI
 
-# 只改 Cask、文档时不跑：发布包在本地构建，Cask 只是重新填 sha256。
+# 只改文档时不跑。
 # 打标签不跑：标签指向的提交已经在 main 上跑过。
 on:
   push:
     branches: [main]
     paths-ignore:
-      - 'Casks/**'
       - 'docs/**'
       - '**/*.md'
   pull_request:
     branches: [main]
     paths-ignore:
-      - 'Casks/**'
       - 'docs/**'
       - '**/*.md'
 
@@ -54,12 +52,12 @@ jobs:
         run: |
           mkdir -p packages
           bash scripts/bundle.sh --arch arm64
-          cp dist/MSnip-v*-macOS-arm64.zip packages/
+          cp dist/Peekly-v*-macOS-arm64.zip packages/
           bash scripts/bundle.sh --arch x86_64
-          cp dist/MSnip-v*-macOS-x86_64.zip packages/
+          cp dist/Peekly-v*-macOS-x86_64.zip packages/
 
       - name: Upload packages
         uses: actions/upload-artifact@v4
         with:
-          name: MSnip-macOS
+          name: Peekly-macOS
           path: packages/*.zip

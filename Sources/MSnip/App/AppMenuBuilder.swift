@@ -129,7 +129,7 @@ extension AppController {
 
         // 4) 设置
         addMenuItem(to: menu, title: L("设置…"), symbol: "slider.horizontal.3", action: #selector(openGeneralPreferences), key: ",", mods: [.command])
-        addMenuItem(to: menu, title: L("退出 MSnip"), symbol: "power", action: #selector(quitApp), key: "q")
+        addMenuItem(to: menu, title: L("退出 Peekly"), symbol: "power", action: #selector(quitApp), key: "q")
 
         menu.delegate = self
         statusMenu = menu
@@ -168,7 +168,7 @@ extension AppController {
     func beginMenuInteractiveActivity() {
         guard menuActivityToken == nil else { return }
         let opts: ProcessInfo.ActivityOptions = [.userInteractive, .latencyCritical]
-        menuActivityToken = ProcessInfo.processInfo.beginActivity(options: opts, reason: "MSnip Interactive Menu Tracking")
+        menuActivityToken = ProcessInfo.processInfo.beginActivity(options: opts, reason: "Peekly Interactive Menu Tracking")
     }
 
     func endMenuInteractiveActivity() {
@@ -183,9 +183,7 @@ extension AppController {
             return
         }
         var tip: String
-        if UpdateChecker.installedViaHomebrew {
-            tip = L("打开发布页并复制升级命令 %@", UpdateChecker.homebrewUpgradeCommand)
-        } else if updateChecker.canInstallInPlace(for: update) {
+        if updateChecker.canInstallInPlace(for: update) {
             tip = L("自动下载校验并重启更新到 %@", update.version.description)
         } else {
             tip = L("打开发布页下载新版本")

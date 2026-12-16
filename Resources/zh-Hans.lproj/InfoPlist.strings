@@ -1,3 +1,3 @@
 /* 系统权限弹窗与「隐私与安全性」中显示的说明 */
-"NSScreenCaptureUsageDescription" = "MSnip 需要屏幕录制权限以捕捉并冻结当前屏幕区域供你圈记和贴图。";
-"NSMicrophoneUsageDescription" = "MSnip 仅在你主动开启「麦克风旁白」录屏时使用麦克风录制人声。";
+"NSScreenCaptureUsageDescription" = "Peekly 需要屏幕录制权限以捕捉并冻结当前屏幕区域供你圈记和贴图。";
+"NSMicrophoneUsageDescription" = "Peekly 仅在你主动开启「麦克风旁白」录屏时使用麦克风录制人声。";

@@ -1,4 +1,6 @@
-# MSnip 操作实录 · MSnip in action
+# Peekly 操作实录 · Peekly in action
+
+部分早期录屏仍可看到上游应用的界面与示例数据。 Some earlier recordings show the upstream app and its sample data.
 
 ## 吸附、标注、打码、翻译并直投终端 · Snap, annotate, redact, translate & paste into Terminal
 
@@ -22,9 +24,9 @@ Select an area containing multiple QR codes to highlight each code in place with
 
 ## 划词与截图翻译 · Selection and screenshot translation
 
-这组步道指南实录使用 MSnip 1.1.4 和 Apple 离线翻译。网页用 Chrome，文档用 macOS「文本编辑」。可以在两种应用里拖选一句话，松开鼠标，点光标旁的译标读译文。
+这组步道指南实录使用 Apple 离线翻译。网页用 Chrome，文档用 macOS「文本编辑」。可以在两种应用里拖选一句话，松开鼠标，点光标旁的译标读译文。
 
-Recorded on a Mac in MSnip 1.1.4 using Apple offline translation. In Chrome or TextEdit, drag across a sentence and click the button that appears beside the pointer. The two TextEdit recordings show the same trail note translated in opposite directions.
+These recordings use Apple offline translation. In Chrome or TextEdit, drag across a sentence and click the button that appears beside the pointer. The two TextEdit recordings show the same trail note translated in opposite directions.
 
 ![在 Chrome 拖选英文并点击译标，显示完整中文译文 / Select an English sentence in Chrome and click the floating button to read it in Chinese](selection-translate-browser.webp)
 

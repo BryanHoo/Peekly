@@ -1,3 +1,3 @@
 /* 系統權限對話框與「隱私權與安全性」中顯示的說明 */
-"NSScreenCaptureUsageDescription" = "MSnip 需要螢幕錄製權限，才能擷取並凍結目前的螢幕區域，供你標註和貼圖。";
-"NSMicrophoneUsageDescription" = "MSnip 只會在你主動開啟「麥克風旁白」錄影時，使用麥克風錄製人聲。";
+"NSScreenCaptureUsageDescription" = "Peekly 需要螢幕錄製權限，才能擷取並凍結目前的螢幕區域，供你標註和貼圖。";
+"NSMicrophoneUsageDescription" = "Peekly 只會在你主動開啟「麥克風旁白」錄影時，使用麥克風錄製人聲。";
