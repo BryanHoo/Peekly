@@ -224,12 +224,9 @@ bash scripts/install.sh --rebuild
 <a id="安装"></a>
 ## 直接下载与系统权限
 
-发布后可前往 [GitHub Releases](https://github.com/BryanHoo/Peekly/releases) 下载对应芯片压缩包（左上角苹果菜单 ›「关于本机」）：
+前往 [GitHub Releases](https://github.com/BryanHoo/Peekly/releases) 下载适用于 Apple 芯片（M1 及以上）的 `Peekly-v*-macOS-arm64.zip`。
 
-- `Peekly-v*-macOS-arm64.zip`：Apple 芯片（M1 及以上，解压约 3 MB）
-- `Peekly-v*-macOS-x86_64.zip`：Intel 芯片（解压约 4–5 MB）
-
-解压拖入「应用程序」即可。浏览器直下包暂未经过 Apple 公证，首次打开若提示「已损坏」或「无法验证开发者」，在终端执行一次 `xattr -cr /Applications/Peekly.app` 即可；后续可在应用内一键下载、校验签名并自动重启升级。
+安装包已使用 Developer ID 签名并通过 Apple 公证，解压后拖入「应用程序」即可打开。后续可在应用内一键下载、校验签名并自动重启升级。
 
 > [!IMPORTANT]
 > 官方安装包通过 GitHub Releases 发布。Peekly 对个人免费，如在别处付费购买请申请退款。
@@ -240,16 +237,9 @@ bash scripts/install.sh --rebuild
 ## 常见问题
 
 <details>
-<summary><strong>首次打开提示「已损坏，无法打开」或「无法验证开发者」？</strong></summary>
-
-浏览器下载的包暂未经过 Apple 公证，macOS 会附加隔离标记。在终端运行一次 `xattr -cr /Applications/Peekly.app` 即可正常打开；从源码编译不会遇到该提示。
-
-</details>
-
-<details>
 <summary><strong>升级后需要重新授予权限吗？</strong></summary>
 
-日常使用和重启电脑不会掉权限。若经常从源码重编，先运行一次 `bash scripts/setup-cert.sh` 生成本机固定证书，之后 `bash scripts/install.sh --rebuild` 升级均无需重新授权。
+从旧版 ad-hoc 签名包切换到 Developer ID 签名版后，若系统提示，请重新授予屏幕录制和辅助功能权限。若经常从源码重编，先运行一次 `bash scripts/setup-cert.sh` 生成本机固定证书，之后 `bash scripts/install.sh --rebuild` 升级均可复用该证书。
 
 </details>
 
@@ -310,14 +300,12 @@ open "peekly://capture"     # 也支持 translate、ocr、silent-ocr、shelf、l
 ```bash
 swift build                          # 编译检查
 swift run MSnipTests                 # 运行全部单元测试
-bash scripts/bundle.sh               # 打包本机架构（arm64 解压约 3 MB）
-bash scripts/bundle.sh --arch x86_64 # 交叉编译 Intel 版（解压约 4–5 MB）
+bash scripts/bundle.sh               # 打包 Apple 芯片版（arm64）
 ```
 
 | 项目 | 数值 | 说明 |
 | :--- | :--- | :--- |
 | Apple 芯片版（`arm64`） | 约 3 MB（Zip 约 1.9 MB） | 约 96% 为裁剪后 Mach-O；CI 校验体积红线 |
-| Intel 版（`x86_64`） | 约 4–5 MB（Zip 约 2.4 MB） | CI 校验体积红线 |
 | 资源文件 | 图标约 40 KB · LZMA 译文约 45 KB | 程序生成矢量图标 + 索引压缩多语词表 |
 | 启动 / 日常内存与 CPU | 15 MB / 约 23 MB / 0.0% 待机 CPU | 全功能后 51–62 MB，`leaks` 0 泄漏，识字子进程 25s 退出释放 |
 | 覆盖层刷新率 | 跟随显示器 | ProMotion 最高 120Hz |

@@ -223,12 +223,9 @@ Built exclusively on Apple's built-in frameworks (AppKit, ScreenCaptureKit, Visi
 <a id="install"></a>
 ## Direct Download & Permissions
 
-Once a release is available, download the matching ZIP from [GitHub Releases](https://github.com/BryanHoo/Peekly/releases) (Apple menu › About This Mac):
+Download `Peekly-v*-macOS-arm64.zip` for Apple silicon (M1 and later) from [GitHub Releases](https://github.com/BryanHoo/Peekly/releases).
 
-- `Peekly-v*-macOS-arm64.zip` — Apple silicon (M1 and later, ~3 MB unpacked)
-- `Peekly-v*-macOS-x86_64.zip` — Intel Macs (~4–5 MB unpacked)
-
-Unzip and drag **Peekly.app** into Applications. Because browser-downloaded builds are not Apple-notarized yet, run `xattr -cr /Applications/Peekly.app` once if macOS blocks first launch. Future updates install in-app with one click (SHA-256 and signature verified).
+Unzip the Developer ID-signed and Apple-notarized package, then drag **Peekly.app** into Applications. Future updates install in-app with one click (SHA-256 and signature verified).
 
 > [!IMPORTANT]
 > Official builds are distributed through GitHub Releases. Peekly is free for personal use.
@@ -239,16 +236,9 @@ Unzip and drag **Peekly.app** into Applications. Because browser-downloaded buil
 ## FAQ
 
 <details>
-<summary><strong>macOS says the app is damaged or from an unidentified developer</strong></summary>
-
-Browser-downloaded builds are not Apple-notarized yet, so macOS adds a quarantine flag. Run `xattr -cr /Applications/Peekly.app` once to open normally. Builds from source skip this automatically.
-
-</details>
-
-<details>
 <summary><strong>Do I need to re-grant permissions after updating?</strong></summary>
 
-Everyday updates and restarts preserve your permissions. If you rebuild from source often, run `bash scripts/setup-cert.sh` once so `bash scripts/install.sh --rebuild` keeps a stable local certificate.
+When switching from an older ad-hoc build to the Developer ID-signed release, grant Screen Recording and Accessibility permissions again if macOS prompts you. If you rebuild from source often, run `bash scripts/setup-cert.sh` once so `bash scripts/install.sh --rebuild` keeps a stable local certificate.
 
 </details>
 
@@ -309,14 +299,12 @@ Zero third-party dependencies: UI-free algorithms live in `MSnipCore` and AppKit
 ```bash
 swift build                          # compile check
 swift run MSnipTests                 # run all unit tests
-bash scripts/bundle.sh               # package current architecture (arm64 ~3 MB unpacked)
-bash scripts/bundle.sh --arch x86_64 # cross-compile Intel build (~4–5 MB unpacked)
+bash scripts/bundle.sh               # package for Apple silicon (arm64)
 ```
 
 | Item | Value | Notes |
 | :--- | :--- | :--- |
 | Apple silicon app (`arm64`) | ~3 MB (~1.9 MB zipped) | ~96% stripped Mach-O; enforced by CI size gate |
-| Intel app (`x86_64`) | ~4–5 MB (~2.4 MB zipped) | enforced by CI size gate |
 | Bundled resources | Icon ~40 KB · LZMA l10n ~45 KB | procedural icon + indexed/compressed localization |
 | Launch / active RAM &amp; CPU | 15 MB / ~23 MB / 0.0% idle CPU | 51–62 MB after all features; `leaks` 0; OCR helper exits after 25 s |
 | Capture overlay refresh | follows display | up to 120 Hz on ProMotion |

@@ -48,16 +48,12 @@ jobs:
           swift build
           swift run MSnipTests
 
-      - name: Package Apple silicon and Intel builds
-        run: |
-          mkdir -p packages
-          bash scripts/bundle.sh --arch arm64
-          cp dist/Peekly-v*-macOS-arm64.zip packages/
-          bash scripts/bundle.sh --arch x86_64
-          cp dist/Peekly-v*-macOS-x86_64.zip packages/
+      - name: Package Apple silicon build
+        run: bash scripts/bundle.sh
 
       - name: Upload packages
         uses: actions/upload-artifact@v4
         with:
           name: Peekly-macOS
-          path: packages/*.zip
+          path: dist/Peekly-v*-macOS-arm64.zip
+          if-no-files-found: error

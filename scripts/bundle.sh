@@ -14,30 +14,28 @@ CONTENTS="$APP_BUNDLE/Contents"
 MACOS_DIR="$CONTENTS/MacOS"
 RES_DIR="$CONTENTS/Resources"
 
-HOST_ARCH="$(uname -m)"
-TARGET_ARCH="$HOST_ARCH"
 RELEASE=0
 LOCAL_CERT=0
 while [ $# -gt 0 ]; do
     case "$1" in
-        --native)     TARGET_ARCH="$HOST_ARCH"; shift ;;
+        --native)     shift ;;
         --arch)
-            [ $# -ge 2 ] || { echo "❌ --arch 需要 arm64 或 x86_64" >&2; exit 1; }
-            TARGET_ARCH="$2"; shift 2 ;;
+            [ "${2:-}" = "arm64" ] || { echo "❌ --arch 仅支持 arm64" >&2; exit 1; }
+            shift 2 ;;
         --release)    RELEASE=1; shift ;;
         --local-cert) LOCAL_CERT=1; shift ;;
         *)
-            echo "❌ 未知参数: $1（支持 --native / --arch arm64|x86_64 / --release / --local-cert）" >&2
+            echo "❌ 未知参数: $1（支持 --native / --arch arm64 / --release / --local-cert）" >&2
             exit 1
             ;;
     esac
 done
-# 按芯片分别出包（不再打 Universal）：Apple 芯片包与 Intel 包各自独立
-case "$TARGET_ARCH" in
-    arm64)  SIZE_LIMIT_KB=3686 ;;   # 3.6 MB：放宽 arm64 体积守门红线，为原生性能优化与功能迭代留足余量
-    x86_64) SIZE_LIMIT_KB=5120 ;;   # 5.0 MB：Intel 包同样的代码编出来比 arm64 大约三成，留足持续迭代余量
-    *) echo "❌ 不支持的架构: ${TARGET_ARCH}（arm64 / x86_64）" >&2; exit 1 ;;
-esac
+# 文案生成器和打包校验都在本机运行，使用原生 arm64 工具链。
+if [ "$(uname -m)" != "arm64" ]; then
+    echo "❌ 请在 Apple 芯片 Mac 的原生 arm64 环境中打包" >&2
+    exit 1
+fi
+SIZE_LIMIT_KB=3686
 MIN_MACOS="14.0"
 
 # --release：用 Developer ID 证书签名并提交 Apple 公证（scripts/notarize.sh），证书或凭据缺失时在编译前就中断
@@ -61,7 +59,7 @@ fi
 echo "  ✓ 所有 Swift 源文件均符合 ≤ 800 行护栏"
 
 echo "==> [2/5] 构建 Release 二进制 (-Osize + 单单元 LLVM 优化 + 符号表裁剪)..."
-# 用宿主机运行文案生成器，交叉打包 Intel 版也不依赖 Rosetta。生成的编号只在临时包内有效。
+# 生成的文案编号只在临时包内有效。
 PACK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/msnip-package.XXXXXXXX")"
 trap 'rm -rf "$PACK_DIR"' EXIT
 swiftc -O -package-name MSnip -parse-as-library \
@@ -105,33 +103,20 @@ BUILD_FLAGS=(
     -Xlinker -no_function_starts
     # ObjC 消息桩用精简版（每个 12 字节，默认快速版 32 字节；多一次取址，可忽略），arm64 约省 16 KB
     -Xlinker -objc_stubs_small
-)
-if [ "$TARGET_ARCH" = "x86_64" ]; then
-    # x86_64 默认不开启 Machine Outliner，直接开启会因大量小函数回退到 DWARF .eh_frame 抵消收益；
-    # 设 20 字节门槛并配合共用二次扫描，仅在无法生成 Compact Unwind 时才写 .eh_frame，可净减约 140 KB。
-    BUILD_FLAGS+=(
-        -Xswiftc -Xllvm -Xswiftc -machine-outliner-reruns=1
-        -Xswiftc -Xllvm -Xswiftc -enable-machine-outliner=always
-        -Xswiftc -Xllvm -Xswiftc -outliner-benefit-threshold=20
-        -Xswiftc -Xllvm -Xswiftc -emit-dwarf-unwind=no-compact-unwind
-    )
-else
     # arm64 共用函数序言、尾声及 ObjC 类消息桩，合并相同的机器码。
     # 对长截图的逐帧核验，限制重复内联并合并分支中的公共计算。保留运行时检查。
-    BUILD_FLAGS+=(
-        -Xswiftc -Xllvm -Xswiftc -homogeneous-prolog-epilog
-        -Xswiftc -Xllvm -Xswiftc -enable-global-merge-func
-        -Xswiftc -Xllvm -Xswiftc -enable-misched=false
-        -Xswiftc -Xllvm -Xswiftc -enable-gvn-hoist
-        -Xswiftc -Xllvm -Xswiftc -machine-outliner-reruns=2
-        -Xswiftc -Xllvm -Xswiftc -tail-merge-size=1
-        -Xswiftc -Xllvm -Xswiftc -inline-threshold=0
-        -Xswiftc -Xllvm -Xswiftc -enable-gvn-sink
-    )
-fi
+    -Xswiftc -Xllvm -Xswiftc -homogeneous-prolog-epilog
+    -Xswiftc -Xllvm -Xswiftc -enable-global-merge-func
+    -Xswiftc -Xllvm -Xswiftc -enable-misched=false
+    -Xswiftc -Xllvm -Xswiftc -enable-gvn-hoist
+    -Xswiftc -Xllvm -Xswiftc -machine-outliner-reruns=2
+    -Xswiftc -Xllvm -Xswiftc -tail-merge-size=1
+    -Xswiftc -Xllvm -Xswiftc -inline-threshold=0
+    -Xswiftc -Xllvm -Xswiftc -enable-gvn-sink
+)
 # 按当前工具链支持情况按需启用较新的 Swift 前端优化选项（兼容 Swift 6.2 CI 与 Swift 6.3 本机工具链）。
 SWIFT_FRONTEND_HELP="$(swiftc -frontend -help-hidden 2>/dev/null || true)"
-if [ "$TARGET_ARCH" != "x86_64" ] && [[ "$SWIFT_FRONTEND_HELP" == *"-enable-objc-msgsend-class-selector-stubs"* ]]; then
+if [[ "$SWIFT_FRONTEND_HELP" == *"-enable-objc-msgsend-class-selector-stubs"* ]]; then
     BUILD_FLAGS+=(-Xswiftc -Xfrontend -Xswiftc -enable-objc-msgsend-class-selector-stubs)
 fi
 # 合并相同的运行时检查失败指令，保留越界、溢出等检查。
@@ -144,9 +129,6 @@ if [[ "$SWIFT_FRONTEND_HELP" == *"-sil-inline-caller-benefit-reduction-factor"* 
 fi
 SDK_VER="$(xcrun --show-sdk-version 2>/dev/null || echo 15.0)"
 
-if [ "$TARGET_ARCH" != "$HOST_ARCH" ]; then
-    BUILD_FLAGS+=(--triple "${TARGET_ARCH}-apple-macosx${MIN_MACOS}")
-fi
 swift build "${BUILD_FLAGS[@]}"
 BUILT_SRC="$(swift build "${BUILD_FLAGS[@]}" --show-bin-path)/$SWIFT_PRODUCT"
 rm -rf "$DIST_DIR"
@@ -155,18 +137,18 @@ FINAL_BIN="$DIST_DIR/${APP_NAME}_bin"
 cp "$BUILT_SRC" "$FINAL_BIN"
 /usr/bin/vtool -set-build-version macos "$MIN_MACOS" "$SDK_VER" -replace -output "$FINAL_BIN" "$FINAL_BIN" 2>/dev/null || true
 BUILT_ARCHS="$(lipo -archs "$FINAL_BIN")"
-if [ "$BUILT_ARCHS" != "$TARGET_ARCH" ]; then
-    echo "  ❌ 架构校验失败：期望 ${TARGET_ARCH}，实际 $BUILT_ARCHS" >&2
+if [ "$BUILT_ARCHS" != "arm64" ]; then
+    echo "  ❌ 架构校验失败：期望 arm64，实际 $BUILT_ARCHS" >&2
     exit 1
 fi
-echo "  ✓ 已生成 ${TARGET_ARCH} 二进制（最低 macOS ${MIN_MACOS}，SDK ${SDK_VER}）"
+echo "  ✓ 已生成 arm64 二进制（最低 macOS ${MIN_MACOS}，SDK ${SDK_VER}）"
 
 strip "$FINAL_BIN" 2>/dev/null || strip -x "$FINAL_BIN" 2>/dev/null || true
 cp "$FINAL_BIN" "$MACOS_DIR/$APP_NAME"
 rm -f "$FINAL_BIN"
 chmod +x "$MACOS_DIR/$APP_NAME"
 
-# 交叉构建时不能直接运行成品，核对链接、vtool 和 strip 后的实际段内容。
+# 核对链接、vtool 和 strip 后的实际段内容。
 SOURCE_SECTION="$(otool -l "$MACOS_DIR/$APP_NAME" | awk '
     $1 == "sectname" { found = ($2 == "__msnip_l10n") }
     found && $1 == "segname" { found = ($2 == "__TEXT") }
@@ -335,7 +317,7 @@ fi
 
 ZIP_PATH=""
 if [ "$LOCAL_CERT" = "0" ]; then
-    ZIP_PATH="$DIST_DIR/${APP_NAME}-v${VERSION}-macOS-${TARGET_ARCH}.zip"
+    ZIP_PATH="$DIST_DIR/${APP_NAME}-v${VERSION}-macOS-arm64.zip"
     ditto -c -k --keepParent "$APP_BUNDLE" "$ZIP_PATH"
 fi
 

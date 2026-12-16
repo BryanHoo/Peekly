@@ -7,9 +7,10 @@
 #   bash scripts/notarize.sh --check       # 只检查证书与公证凭据是否就绪
 #
 # 证书：MSNIP_SIGN_IDENTITY（证书全名或 SHA-1；省略时用钥匙串里第一张 Developer ID Application 证书）
-# 公证凭据（二选一）：
+# 公证凭据（任选一组）：
 #   MSNIP_NOTARY_PROFILE=<名称>                       本机用 xcrun notarytool store-credentials 存进钥匙串的凭据
-#   MSNIP_NOTARY_KEY=<AuthKey_XXX.p8 路径>            App Store Connect API Key（CI 用）
+#   APPLE_ID + APPLE_PASSWORD + APPLE_TEAM_ID         GitHub Actions 使用的 Apple 账户、App 专用密码、团队 ID
+#   MSNIP_NOTARY_KEY=<AuthKey_XXX.p8 路径>            App Store Connect API Key
 #     + MSNIP_NOTARY_KEY_ID=<Key ID> + MSNIP_NOTARY_ISSUER=<Issuer ID>
 # 完整配置步骤见 docs/RELEASING.md。
 set -euo pipefail
@@ -36,11 +37,13 @@ resolve_identity() {
 resolve_notary_args() {
     if [ -n "${MSNIP_NOTARY_PROFILE:-}" ]; then
         NOTARY_ARGS=(--keychain-profile "$MSNIP_NOTARY_PROFILE")
+    elif [ -n "${APPLE_ID:-}" ] && [ -n "${APPLE_PASSWORD:-}" ] && [ -n "${APPLE_TEAM_ID:-}" ]; then
+        NOTARY_ARGS=(--apple-id "$APPLE_ID" --password "$APPLE_PASSWORD" --team-id "$APPLE_TEAM_ID")
     elif [ -n "${MSNIP_NOTARY_KEY:-}" ] && [ -n "${MSNIP_NOTARY_KEY_ID:-}" ] && [ -n "${MSNIP_NOTARY_ISSUER:-}" ]; then
         [ -f "$MSNIP_NOTARY_KEY" ] || fail "MSNIP_NOTARY_KEY 指向的 API Key 文件不存在"
         NOTARY_ARGS=(--key "$MSNIP_NOTARY_KEY" --key-id "$MSNIP_NOTARY_KEY_ID" --issuer "$MSNIP_NOTARY_ISSUER")
     else
-        fail "缺少公证凭据：设置 MSNIP_NOTARY_PROFILE，或同时设置 MSNIP_NOTARY_KEY、MSNIP_NOTARY_KEY_ID、MSNIP_NOTARY_ISSUER"
+        fail "缺少公证凭据：设置 MSNIP_NOTARY_PROFILE、Apple 账户凭据或 App Store Connect API Key"
     fi
 }
 

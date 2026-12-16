@@ -10,4 +10,4 @@ Peekly 是 macOS 14 及以上的原生菜单栏应用。仓库根目录只有一
 | 应用与核心库间的契约 | [跨层契约](cross-layer-thinking-guide.md) |
 | macOS、构建和分发 | [平台与工具链](cross-platform-thinking-guide.md) |
 
-从仓库根目录执行 `swift build` 和 `swift run MSnipTests`。CI 还检查 `Sources/` 下每个 Swift 文件最多 800 行，并分别打包 Apple 芯片和 Intel 版本。见 [CI 配置](../../../.github/workflows/ci.yml)。
+从仓库根目录执行 `swift build` 和 `swift run MSnipTests`。CI 还检查 `Sources/` 下每个 Swift 文件最多 800 行，并打包 Apple 芯片版。见 [CI 配置](../../../.github/workflows/ci.yml)。
