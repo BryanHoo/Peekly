@@ -1915,3 +1915,5 @@
 "隐藏后快捷键仍然有效；在启动台或访达中再次打开 Peekly 即可回到设置" = "Shortcuts keep working when hidden; open Peekly again from Launchpad or Finder to get back to Settings";
 "菜单栏图标已隐藏" = "Menu bar icon hidden";
 "快捷键仍然有效；在启动台或访达中再次打开 Peekly 即可回到设置" = "Shortcuts keep working; open Peekly again from Launchpad or Finder to get back to Settings";
+
+"无法安全还原剪贴板，已取消原地替换" = "Cannot safely restore the clipboard. Replacement cancelled.";

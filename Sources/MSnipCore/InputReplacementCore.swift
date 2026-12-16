@@ -11,6 +11,7 @@ public enum InputReplacementFailure: Error, Equatable, Sendable {
     case controlChanged
     case contentChanged
     case selectionChanged
+    case clipboardUnavailable
     case unreadable
     case translationFailed(String)
 
@@ -34,6 +35,8 @@ public enum InputReplacementFailure: Error, Equatable, Sendable {
             return L("输入框原文已变化，已取消原地替换")
         case .selectionChanged:
             return L("文字选区已变化，已取消原地替换")
+        case .clipboardUnavailable:
+            return L("无法安全还原剪贴板，已取消原地替换")
         case .unreadable:
             return L("未能读取当前输入框内容，可先选中文字再重试")
         case .translationFailed(let detail):
@@ -52,6 +55,7 @@ public enum InputReplacementFailure: Error, Equatable, Sendable {
         case .controlChanged:       return "controlChanged"
         case .contentChanged:       return "contentChanged"
         case .selectionChanged:     return "selectionChanged"
+        case .clipboardUnavailable: return "clipboardUnavailable"
         case .unreadable:           return "unreadable"
         case .translationFailed:    return "translationFailed"
         }
@@ -167,11 +171,17 @@ public struct InputReplacementSnapshot: Equatable, Sendable {
     /// 写回前核验输入框文本与选区未在翻译等待期间发生变化，避免用户在异步等待时继续输入导致错位覆盖
     public static func validateUnchanged(
         before: InputReplacementSnapshot,
-        after: InputReplacementSnapshot
+        after: InputReplacementSnapshot,
+        afterSelectAll: Bool = false
     ) -> InputReplacementFailure? {
         if before.captureKind == .clipboardFallback { return nil }
         if !before.fullText.utf16.elementsEqual(after.fullText.utf16) {
             return .contentChanged
+        }
+        if afterSelectAll {
+            guard before.replacesWholeInput, !after.replacesWholeInput,
+                  after.sourceText.utf16.elementsEqual(before.fullText.utf16) else { return .selectionChanged }
+            return nil
         }
         if let r0 = before.utf16Range, let r1 = after.utf16Range, r0 != r1 {
             return .selectionChanged

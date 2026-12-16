@@ -379,7 +379,11 @@ public final class CaptureHistoryRing: @unchecked Sendable {
               let downCG = CGImageSourceCreateThumbnailAtIndex(src, 0, downOpts as CFDictionary),
               let bakedCG = Self.makeThumbnailCGImage(from: downCG) else { return nil }
         stateLock.lock(); thumbCache[entry.id] = bakedCG; stateLock.unlock()
-        Self.ioQueue.async { Self.writePNG(cgImage: bakedCG, scaleFactor: 2.0, to: thumbURL) }
+        // 缩略图解码期间可能已清空历史，不能在清理任务之后重新写回。
+        Self.ioQueue.async { [weak self] in
+            guard self?.entries.contains(where: { $0.id == entry.id }) == true else { return }
+            Self.writePNG(cgImage: bakedCG, scaleFactor: 2.0, to: thumbURL)
+        }
         return bakedCG
     }
 
@@ -404,19 +408,34 @@ public final class CaptureHistoryRing: @unchecked Sendable {
     public func clearAll() {
         let dirURL = directoryURL, idxURL = indexURL
         stateLock.lock()
-        let toDelete = _entries
         _entries.removeAll(); inFlightImages.removeAll(); inFlightThumbs.removeAll()
         thumbCache.removeAll(); menuIconCache.removeAll()
-        stateLock.unlock()
-
+        // 在释放锁前排队，确保后续新截图的写盘任务排在清理之后。
         Self.ioQueue.async {
-            let fm = FileManager.default
-            for item in toDelete {
-                try? fm.removeItem(at: dirURL.appendingPathComponent(item.fileName))
-                try? fm.removeItem(at: dirURL.appendingPathComponent(item.thumbFileName))
-            }
-            try? fm.removeItem(at: idxURL)
+            Self.pruneFiles(in: dirURL, keeping: [])
+            Self.removeRegularFile(idxURL)
         }
+        stateLock.unlock()
+    }
+
+    private static func removeRegularFile(_ url: URL) {
+        let fm = FileManager.default
+        guard (try? fm.attributesOfItem(atPath: url.path)[.type]) as? FileAttributeType == .typeRegular else { return }
+        do { try fm.removeItem(at: url) }
+        catch { MSnipLog.error(.app, "History cleanup failed", error: error) }
+    }
+
+    /// 索引写入中断会留下未登记的原图和缩略图。仅匹配本应用生成的文件名，不递归删除目录。
+    private static func pruneFiles(in dir: URL, keeping entries: [CaptureHistoryEntry]) {
+        let kept = Set(entries.flatMap { [$0.fileName, $0.thumbFileName] })
+        do {
+            for name in try FileManager.default.contentsOfDirectory(atPath: dir.path) where !kept.contains(name) {
+                guard name.hasSuffix(".png"), name.hasPrefix("shot-") || name.hasPrefix("thumb-"),
+                      let dash = name.firstIndex(of: "-"),
+                      UUID(uuidString: String(name[dash...].dropFirst().dropLast(4))) != nil else { continue }
+                removeRegularFile(dir.appendingPathComponent(name))
+            }
+        } catch { MSnipLog.error(.app, "History scan failed", error: error) }
     }
 
     private static func makeThumbnailCGImage(from src: CGImage) -> CGImage? {
@@ -468,28 +487,25 @@ public final class CaptureHistoryRing: @unchecked Sendable {
     }
 
     private func loadIndex() {
-        guard let data = try? Data(contentsOf: indexURL),
-              let decoded = try? JSONDecoder().decode([CaptureHistoryEntry].self, from: data) else { return }
-        let valid = decoded.filter { FileManager.default.fileExists(atPath: directoryURL.appendingPathComponent($0.fileName).path) }
-        stateLock.lock()
-        let limit = _maxCount
-        let kept = Array(valid.prefix(limit))
-        let excess = valid.count > limit ? Array(valid.dropFirst(limit)) : []
+        if _maxCount == 0 { clearAll(); return }
+        let fm = FileManager.default
+        var decoded: [CaptureHistoryEntry] = []
+        if fm.fileExists(atPath: indexURL.path) {
+            // 暂时无法读取索引时保留原图，避免把有效历史误当成孤立文件。
+            guard let data = try? Data(contentsOf: indexURL) else { return }
+            decoded = (try? JSONDecoder().decode([CaptureHistoryEntry].self, from: data)) ?? []
+        }
+        let dir = directoryURL, index = indexURL
+        let valid = decoded.filter {
+            $0.fileName == "shot-\($0.id.uuidString).png" && fm.fileExists(atPath: dir.appendingPathComponent($0.fileName).path)
+        }
+        let kept = Array(valid.prefix(_maxCount))
         _entries = kept
-        stateLock.unlock()
-        if !excess.isEmpty {
-            let dirURL = directoryURL, idxURL = indexURL
-            Self.ioQueue.async {
-                let fm = FileManager.default
-                for item in excess {
-                    try? fm.removeItem(at: dirURL.appendingPathComponent(item.fileName))
-                    try? fm.removeItem(at: dirURL.appendingPathComponent(item.thumbFileName))
-                }
-                if kept.isEmpty {
-                    try? fm.removeItem(at: idxURL)
-                } else if let encoded = try? JSONEncoder().encode(kept) {
-                    try? encoded.write(to: idxURL, options: .atomic)
-                }
+        let needsRewrite = kept.count != decoded.count
+        Self.ioQueue.async {
+            Self.pruneFiles(in: dir, keeping: kept)
+            if needsRewrite, let data = try? JSONEncoder().encode(kept) {
+                try? data.write(to: index, options: .atomic)
             }
         }
     }

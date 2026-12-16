@@ -108,7 +108,7 @@ enum SelectionAXReader {
     }
 
     /// 键盘焦点所在元素的 AX 角色（快捷键取词与回填时按焦点判断，而不是鼠标位置）
-    static func focusedElementRole(pid: pid_t) -> String? {
+    static func focusedElement(pid: pid_t) -> AXUIElement? {
         guard pid > 0, AXIsProcessTrusted() else { return nil }
         let app = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(app, timeout)
@@ -117,7 +117,11 @@ enum SelectionAXReader {
             var owner: pid_t = 0
             if AXUIElementGetPid(systemFocus, &owner) == .success, owner == pid { focused = systemFocus }
         }
-        guard let focused else { return nil }
+        return focused
+    }
+
+    static func focusedElementRole(pid: pid_t) -> String? {
+        guard let focused = focusedElement(pid: pid) else { return nil }
         AXUIElementSetMessagingTimeout(focused, timeout)
         return attribute(kAXRoleAttribute, of: focused) as? String
     }

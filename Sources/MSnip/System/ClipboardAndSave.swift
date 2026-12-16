@@ -267,11 +267,10 @@ enum ClipboardAndSave {
             MSnipLog.error(.export, "Image encoding failed format=\(requestedFmt.rawValue) \(cgImage.width)×\(cgImage.height)")
             return nil
         }
-        let finalURL: URL = (result.actualFormat != requestedFmt)
-            ? url.deletingPathExtension().appendingPathExtension(result.actualFormat.fileExtension)
-            : url
         do {
-            try result.data.write(to: finalURL, options: .atomic)
+            let finalURL = try CaptureImageExporter.writeInteractive(
+                data: result.data, to: url, requested: requestedFmt, actual: result.actualFormat
+            )
             return (finalURL, finalURL.deletingLastPathComponent().standardizedFileURL.path)
         } catch {
             MSnipLog.error(.export, "Save panel write (\(result.actualFormat.fileExtension)) failed", error: error)

@@ -145,25 +145,22 @@ enum InputReplacementService {
         let trailingWS = String(target.snapshot.sourceText.reversed().prefix(while: { $0 == " " || $0 == "\t" }).reversed())
         let finalText = "\(leadingWS)\(trimmedResult)\(trailingWS)"
 
-        // 3) 写回前核验：前台应用、焦点控件、输入框原文与选区均未变化
-        if NSWorkspace.shared.frontmostApplication?.processIdentifier != target.pid {
-            pending.dismiss(); showFailure(.focusChanged); return
-        }
-        let verifyFailure: InputReplacementFailure? = await withCheckedContinuation { cont in
-            DispatchQueue.global(qos: .userInitiated).async { cont.resume(returning: verifyAXTargetUnchanged(target)) }
+        // 让校验紧贴每次模拟按键。跨进程 AX 读取期间仍可能切换应用或取消任务。
+        let failure = await SelectionTextGrabber.pasteTextLosslessly(
+            finalText, selectAllFirst: target.snapshot.replacesWholeInput
+        ) { afterSelectAll in
+            let failure = await Task.detached(priority: .userInitiated) {
+                verifyAXTargetUnchanged(target, afterSelectAll: afterSelectAll)
+            }.value
+            guard !Task.isCancelled, activeToken == token,
+                  NSWorkspace.shared.frontmostApplication?.processIdentifier == target.pid else { return .focusChanged }
+            return failure
         }
         guard !Task.isCancelled, activeToken == token else { return }
-        if let verifyFailure {
-            pending.dismiss(); showFailure(verifyFailure); return
-        }
-
-        // 4) 无损写回并还原用户原剪贴板，保留外部应用的 ⌘Z 撤销栈与输入焦点
-        let ok = await SelectionTextGrabber.pasteTextLosslessly(
-            finalText,
-            selectAllFirst: target.snapshot.replacesWholeInput
-        )
-        guard !Task.isCancelled, activeToken == token else { return }
-        if ok {
+        if let failure {
+            pending.dismiss()
+            showFailure(failure)
+        } else {
             onRecordHistory?(TextTranslationHistoryItem(
                 sourceText: target.snapshot.sourceText.trimmingCharacters(in: .whitespacesAndNewlines),
                 translatedText: trimmedResult,
@@ -179,13 +176,10 @@ enum InputReplacementService {
                 essential: res.skippedDefault != nil
             )
             MSnipLog.info(.translation, "Translate & Replace succeeded kind=\(target.snapshot.captureKind.rawValue) whole=\(target.snapshot.replacesWholeInput)")
-        } else {
-            pending.dismiss()
-            showFailure(.unreadable)
         }
     }
 
-    private nonisolated static func verifyAXTargetUnchanged(_ target: ResolvedTarget) -> InputReplacementFailure? {
+    private nonisolated static func verifyAXTargetUnchanged(_ target: ResolvedTarget, afterSelectAll: Bool) -> InputReplacementFailure? {
         guard let currentFocus = resolveFocusedEditableElement(pid: target.pid).element,
               CFEqual(currentFocus, target.element) else {
             return .controlChanged
@@ -193,11 +187,11 @@ enum InputReplacementService {
         guard target.snapshot.captureKind != .clipboardFallback else { return nil }
         switch readSnapshot(from: target.element) {
         case .success(let after):
-            return InputReplacementSnapshot.validateUnchanged(before: target.snapshot, after: after)
+            return InputReplacementSnapshot.validateUnchanged(before: target.snapshot, after: after, afterSelectAll: afterSelectAll)
         case .failure(.emptyContent), .failure(.textTooLong):
             return .contentChanged
         case .failure:
-            return nil
+            return .unreadable
         }
     }
 

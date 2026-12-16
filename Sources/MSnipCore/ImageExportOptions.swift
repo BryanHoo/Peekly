@@ -174,6 +174,32 @@ public enum CaptureExportFormat: String, CaseIterable, Codable, Sendable {
 
 /// 截图文件编码与可选 1× 逻辑倍率缩放管线（全程保留显示器原生 RGB ICC 色彩空间，不支持格式自动安全回退 PNG）
 public enum CaptureImageExporter {
+    /// 保存面板只确认了用户选择的路径。编码回退后必须以新文件交付，不能覆盖同名 PNG。
+    package static func writeInteractive(data: Data, to url: URL, requested: CaptureExportFormat, actual: CaptureExportFormat) throws -> URL {
+        if requested == actual {
+            try data.write(to: url, options: .atomic)
+            return url
+        }
+        let fm = FileManager.default
+        let dir = url.deletingLastPathComponent()
+        let staging = dir.appendingPathComponent(".peekly-\(UUID()).tmp")
+        try data.write(to: staging, options: .atomic)
+        defer { try? fm.removeItem(at: staging) }
+        let stem = url.deletingPathExtension().lastPathComponent
+        var suffix = 1
+        while true {
+            let name = suffix == 1 ? stem : "\(stem)-\(suffix)"
+            let target = dir.appendingPathComponent(name).appendingPathExtension(actual.fileExtension)
+            do {
+                try fm.moveItem(at: staging, to: target)
+                return target
+            } catch CocoaError.fileWriteFileExists {
+                suffix += 1
+            }
+        }
+    }
+
+
     /// 当开启 `exportAt1x` 且原图倍率 > 1× 时，按高质量采样缩至逻辑点尺寸（72 DPI），否则零拷贝直通原图
     public static func prepareImage(
         _ cgImage: CGImage,
