@@ -60,6 +60,7 @@ final class RegionRecordingSession {
     var segmentStartMediaTime: TimeInterval?
     var paused = false
     var closed = false
+    private(set) var isSaving = false
 
     private var clockBox: RecordingClockBox?
 
@@ -153,7 +154,7 @@ final class RegionRecordingSession {
         activeOptions.captureMicrophone = wantMic
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("PeeklyClips", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        Self.pruneStaleTempClips(in: dir)
+        ClipboardAndSave.mediaSaveQueue.async { ClipboardFileBox.pruneStaleFiles(in: dir) }
         let stamp = Int(Date().timeIntervalSince1970 * 1000)
         let outURL = dir.appendingPathComponent("Peekly-\(stamp).\(fmt.rawValue)")
 
@@ -310,19 +311,18 @@ final class RegionRecordingSession {
                     self.finishSession(.cancelled)
                     return
                 }
-                switch saveMode {
-                case .trim:      self.presentTrimSheet(videoURL: url, format: fmt); return
-                case .quickSave: if let s = self.quickSaveMedia(tempURL: url, format: fmt) { self.finishSession(.savedFile(s.url, fmt, s.dir)); return }
-                case .saveAs:    if let s = self.promptSaveMedia(tempURL: url, format: fmt) { self.finishSession(.savedFile(s.url, fmt, s.dir)); return }
-                case .copy:      break
+                if saveMode == .trim {
+                    self.presentTrimSheet(videoURL: url, format: fmt)
+                } else {
+                    self.deliverRecording(url, format: fmt, mode: saveMode)
                 }
-                ClipboardAndSave.copyMediaFileToClipboard(fileURL: url)
-                self.finishSession(.copiedFile(url, fmt))
             }
         }
     }
 
     func cancel() {
+        // 保存已确认，编码器的 cancel 会删除正在复制的源文件。
+        guard !isSaving else { return }
         encoder?.cancel()
         encoder = nil
         finishSession(.cancelled)
@@ -510,22 +510,53 @@ extension RegionRecordingSession {
         }
     }
 
-    func quickSaveMedia(tempURL: URL, format: RecordingFormat) -> (url: URL, dir: String)? {
-        let dirURL = ClipboardAndSave.resolveQuickSaveDirectory(preferred: saveDirHint)
-        try? FileManager.default.createDirectory(at: dirURL, withIntermediateDirectories: true)
-        let df = DateFormatter(); df.dateFormat = "yyyyMMdd-HHmmss-SSS"
-        let dst = dirURL.appendingPathComponent("Peekly-\(df.string(from: Date())).\(format.rawValue)")
-        do {
-            try FileManager.default.copyItem(at: tempURL, to: dst)
-        } catch {
-            MSnipLog.error(.recording, "Quick save \(format.rawValue) failed", error: error)
-            return nil
+    /// 直接录屏和剪辑导出共用同一条交付路径。只在主线程选目标、切换状态和更新界面。
+    func deliverRecording(_ url: URL, format: RecordingFormat, mode: RecordingSaveMode) {
+        guard !closed, !isSaving else { return }
+        if mode == .copy {
+            ClipboardAndSave.copyMediaFileToClipboard(fileURL: url)
+            finishSession(.copiedFile(url, format))
+            return
         }
-        try? FileManager.default.removeItem(at: tempURL)
-        return (dst, dirURL.standardizedFileURL.path)
+        isSaving = true
+        let selected = mode == .saveAs ? promptSaveMedia(format: format) : nil
+        guard !closed else { return }
+        if mode == .saveAs && selected == nil {
+            isSaving = false
+            presentTrimSheet(videoURL: url, format: format)
+            return
+        }
+        borderView.statusText = L("正在保存录屏…")
+        onCaptureStopped?()
+        let hint = saveDirHint
+        ClipboardAndSave.mediaSaveQueue.async { [weak self] in
+            do {
+                let dst: URL
+                if let selected {
+                    dst = selected
+                } else {
+                    let dir = ClipboardAndSave.resolveQuickSaveDirectory(preferred: hint)
+                    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+                    let df = DateFormatter(); df.dateFormat = "yyyyMMdd-HHmmss-SSS"
+                    dst = dir.appendingPathComponent("Peekly-\(df.string(from: Date())).\(format.rawValue)")
+                }
+                try MediaClipExporter.saveRecording(from: url, to: dst, allowReplacement: selected != nil)
+                DispatchQueue.main.async { [weak self] in
+                    self?.finishSession(.savedFile(dst, format, dst.deletingLastPathComponent().standardizedFileURL.path))
+                }
+            } catch {
+                MSnipLog.error(.recording, "Recording save failed", error: error)
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, !self.closed else { return }
+                    self.isSaving = false
+                    self.presentTrimSheet(videoURL: url, format: format)
+                    ToastHUD.show(message: L("保存录屏失败，请重新选择保存位置"), essential: true)
+                }
+            }
+        }
     }
 
-    func promptSaveMedia(tempURL: URL, format: RecordingFormat) -> (url: URL, dir: String)? {
+    private func promptSaveMedia(format: RecordingFormat) -> URL? {
         let panel = NSSavePanel()
         let df = DateFormatter(); df.dateFormat = "yyyyMMdd-HHmmss"
         panel.nameFieldStringValue = "Peekly-\(df.string(from: Date())).\(format.rawValue)"
@@ -536,46 +567,13 @@ extension RegionRecordingSession {
             panel.directoryURL = URL(fileURLWithPath: dir, isDirectory: true)
         }
         NSApp.activate(ignoringOtherApps: true)
-        guard panel.runModal() == .OK, let dst = panel.url else { return nil }
-        // 先复制为目标同目录隐藏副本再原子替换：复制失败时用户原有同名文件不受影响，临时录屏也仍保留给剪贴板兜底
-        let fm = FileManager.default
-        let staging = dst.deletingLastPathComponent()
-            .appendingPathComponent(".msnip-saving-\(UUID().uuidString).\(format.rawValue)")
-        do {
-            try fm.copyItem(at: tempURL, to: staging)
-            if fm.fileExists(atPath: dst.path) {
-                _ = try fm.replaceItemAt(dst, withItemAt: staging)
-            } else {
-                try fm.moveItem(at: staging, to: dst)
-            }
-        } catch {
-            MSnipLog.error(.recording, "Save-as \(format.rawValue) failed; temp clip kept for clipboard", error: error)
-            try? fm.removeItem(at: staging)
-            return nil
-        }
-        try? fm.removeItem(at: tempURL)
-        return (dst, dst.deletingLastPathComponent().path)
-    }
-
-    /// 清理超过 2 小时的历史临时录屏文件，避免仅复制不另存的 GIF/MP4 长期堆积
-    static func pruneStaleTempClips(in dir: URL, maxAgeSeconds: TimeInterval = 7200) {
-        let fm = FileManager.default
-        guard let urls = try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.contentModificationDateKey]) else {
-            return
-        }
-        let cutoff = Date().addingTimeInterval(-maxAgeSeconds)
-        for u in urls {
-            if let mtime = (try? u.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate,
-               mtime < cutoff {
-                try? fm.removeItem(at: u)
-            }
-        }
+        return panel.runModal() == .OK ? panel.url : nil
     }
 
     func installKeyMonitors() {
         localKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] ev in
             guard let self else { return ev }
-            if self.drawOverlayView.isEditingText { return ev }
+            if self.isSaving || self.drawOverlayView.isEditingText { return ev }
             if ev.keyCode == 53 {
                 if self.controlBar.isDrawingActive { self.toggleLiveDrawingMode() }
                 else { self.cancel() }

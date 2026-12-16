@@ -15,7 +15,7 @@ final class QuickAccessOverlayController {
     }
 
     var onResolveHistoryCGImage: ((UUID) -> (CGImage, CGFloat)?)?
-    var onResolveHistoryFileURL: ((UUID) -> URL?)?
+    var onResolveHistoryDragWriter: ((UUID) -> NSPasteboardWriting?)?
     var onAnnotateImage: ((CGImage, CGFloat) -> Void)?
     var onPinImage: ((CGImage, CGFloat) -> Void)?
     var onOCRImage: ((CGImage, CGFloat) -> Void)?
@@ -90,7 +90,7 @@ final class QuickAccessOverlayController {
         card.onDraggingChanged = { [weak self] dragging in self?.handleDraggingChanged(dragging) }
         card.onClickThumb = { [weak self] in self?.handleThumbClick() }
         card.onAction = { [weak self] act in self?.handleAction(act) }
-        card.dragFileURLProvider = { [weak self] in self?.resolveDragURL() }
+        card.dragWriterProvider = { [weak self] in self?.resolveDragWriter() }
 
         let probe = NSEvent.mouseLocation
         let screen = NSScreen.screens.first(where: { $0.frame.contains(probe) }) ?? NSScreen.main ?? NSScreen.screens.first
@@ -192,14 +192,14 @@ final class QuickAccessOverlayController {
         }
     }
 
-    private func resolveDragURL() -> URL? {
+    private func resolveDragWriter() -> NSPasteboardWriting? {
         guard let payload = activePayload else { return nil }
         switch payload {
         case .screenshot(let id, _, let savedURL):
-            if let savedURL, FileManager.default.fileExists(atPath: savedURL.path) { return savedURL }
-            return id.flatMap { onResolveHistoryFileURL?($0) }
+            if let savedURL, FileManager.default.fileExists(atPath: savedURL.path) { return savedURL as NSURL }
+            return id.flatMap { onResolveHistoryDragWriter?($0) }
         case .mediaFile(let url, _):
-            return FileManager.default.fileExists(atPath: url.path) ? url : nil
+            return FileManager.default.fileExists(atPath: url.path) ? url as NSURL : nil
         }
     }
 
@@ -268,7 +268,7 @@ final class QuickAccessCardView: NSView, NSDraggingSource {
     var onClose: (() -> Void)?
     var onHoverChanged: ((Bool) -> Void)?
     var onDraggingChanged: ((Bool) -> Void)?
-    var dragFileURLProvider: (() -> URL?)?
+    var dragWriterProvider: (() -> NSPasteboardWriting?)?
     var isHostedOverGlassBackdrop: Bool = false
 
     private var hoveringCard = false
@@ -424,8 +424,8 @@ final class QuickAccessCardView: NSView, NSDraggingSource {
         let cur = convert(event.locationInWindow, from: nil)
         guard hypot(cur.x - start.x, cur.y - start.y) >= 5.0 else { return }
         dragStartPoint = nil
-        guard let url = dragFileURLProvider?() else { return }
-        let item = NSDraggingItem(pasteboardWriter: url as NSURL)
+        guard let writer = dragWriterProvider?() else { return }
+        let item = NSDraggingItem(pasteboardWriter: writer)
         let dragNS: NSImage = thumbnail.map { NSImage(cgImage: $0, size: NSSize(width: 96, height: 64)) } ?? NSImage(size: NSSize(width: 96, height: 64))
         item.setDraggingFrame(NSRect(x: cur.x - 48, y: cur.y - 32, width: 96, height: 64), contents: dragNS)
         beginDraggingSession(with: [item], event: event, source: self)

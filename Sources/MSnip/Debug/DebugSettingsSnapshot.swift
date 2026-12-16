@@ -230,11 +230,34 @@ enum DebugSettingsSnapshot {
                 }
             }
         }
-        ClipboardAndSave.flushPendingQuickSaves()
+        // 模拟用户确认另存路径后马上退出，两个保存队列都应写完文件再返回。
+        let chosen = dir.appendingPathComponent("chosen.png")
+        ClipboardAndSave.saveImage(image, scaleFactor: 2, to: chosen, requested: .png, exportAt1x: true) { url in
+            if url != chosen || (try? Data(contentsOf: url)).flatMap({ NSBitmapImageRep(data: $0) })?.pixelsWide != 80 { failures.append("Save As lost the requested scale") }
+            delivered.append(3)
+        }
+        let session = RegionRecordingSession()
+        session.saveDirHint = dir.path
+        let source = dir.appendingPathExtension("mp4")
+        defer { try? FileManager.default.removeItem(at: source) }
+        do { try Data([1, 2, 3]).write(to: source) } catch { return ["Missing recording fixture"] }
+        var recordings = 0
+        session.onComplete = { outcome in
+            if case .savedFile(let url, .mp4, _) = outcome, (try? Data(contentsOf: url)) == Data([1, 2, 3]) {
+                recordings += 1
+            } else { failures.append("Recording save was interrupted") }
+        }
+        session.deliverRecording(source, format: .mp4, mode: .quickSave)
+        session.cancel()
+        if !delivered.isEmpty || recordings != 0 { failures.append("Synchronous save callback") }
+        ClipboardAndSave.flushPendingSaves()
+        if !FileManager.default.fileExists(atPath: chosen.path) || FileManager.default.fileExists(atPath: source.path) {
+            failures.append("Exit did not flush pending saves")
+        }
         let deadline = Date().addingTimeInterval(2)
-        while delivered.count < 3 && Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
-        if delivered != [0, 1, 2] { failures.append("Quick saves must complete exactly once, in request order") }
-        if (try? FileManager.default.contentsOfDirectory(atPath: dir.path).count) != 3 { failures.append("A quick save was overwritten") }
+        while (delivered.count < 4 || recordings == 0) && Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
+        if recordings != 1 || delivered != [0, 1, 2, 3] { failures.append("Quick saves must complete exactly once, in request order") }
+        if (try? FileManager.default.contentsOfDirectory(atPath: dir.path).count) != 5 { failures.append("A quick save was overwritten") }
         return failures
     }
 

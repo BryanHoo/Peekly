@@ -193,23 +193,9 @@ extension RegionRecordingSession {
             guard let self else { return }
             self.trimController = nil
             switch res {
-            case .copy(let u, let outFmt):
-                ClipboardAndSave.copyMediaFileToClipboard(fileURL: u)
-                self.finishSession(.copiedFile(u, outFmt))
-            case .quickSave(let u, let outFmt):
-                if let saved = self.quickSaveMedia(tempURL: u, format: outFmt) {
-                    self.finishSession(.savedFile(saved.url, outFmt, saved.dir))
-                } else {
-                    ClipboardAndSave.copyMediaFileToClipboard(fileURL: u)
-                    self.finishSession(.copiedFile(u, outFmt))
-                }
-            case .saveAs(let u, let outFmt):
-                if let saved = self.promptSaveMedia(tempURL: u, format: outFmt) {
-                    self.finishSession(.savedFile(saved.url, outFmt, saved.dir))
-                } else {
-                    ClipboardAndSave.copyMediaFileToClipboard(fileURL: u)
-                    self.finishSession(.copiedFile(u, outFmt))
-                }
+            case .copy(let u, let outFmt): self.deliverRecording(u, format: outFmt, mode: .copy)
+            case .quickSave(let u, let outFmt): self.deliverRecording(u, format: outFmt, mode: .quickSave)
+            case .saveAs(let u, let outFmt): self.deliverRecording(u, format: outFmt, mode: .saveAs)
             case .cancel:
                 try? FileManager.default.removeItem(at: videoURL)
                 self.finishSession(.cancelled)

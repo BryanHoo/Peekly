@@ -281,7 +281,7 @@ public final class ClipboardFileBox: @unchecked Sendable {
         // 使用系统临时目录（macOS 下为 /var/folders/.../T/，无论用户名是否含空格均无空格）
         let dir = fm.temporaryDirectory.appendingPathComponent("PeeklyClipboard", isDirectory: true)
         try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
-        pruneStaleFiles(in: dir)
+        Self.pruneStaleFiles(in: dir)
 
         let df = DateFormatter()
         df.dateFormat = "yyyyMMdd-HHmmss-SSS"
@@ -299,7 +299,7 @@ public final class ClipboardFileBox: @unchecked Sendable {
         return outURL
     }
 
-    private func pruneStaleFiles(in dir: URL, maxAgeSeconds: TimeInterval = 7200) {
+    package static func pruneStaleFiles(in dir: URL, maxAgeSeconds: TimeInterval = 7200) {
         let fm = FileManager.default
         guard let urls = try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.contentModificationDateKey]) else {
             return

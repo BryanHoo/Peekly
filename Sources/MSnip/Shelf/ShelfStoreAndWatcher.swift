@@ -246,7 +246,7 @@ extension ShelfPanelController {
 
     private func pasteboardWriter(for item: ShelfCardItem) -> NSPasteboardWriting? {
         switch item {
-        case .history(let e): return historyRing.fileURL(for: e) as NSURL?
+        case .history(let e): return historyRing.dragWriter(for: e)
         case .custom(let c): return c.kind == .file ? c.filePath.map { URL(fileURLWithPath: $0) as NSURL } : c.textContent as NSString?
         }
     }

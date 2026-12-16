@@ -68,33 +68,24 @@ enum ClipboardAndSave {
         pb.writeObjects([fileURL as NSURL])
     }
 
-    /// 生成供贴图拖拽直投外部应用（微信/飞书/浏览器/Finder）的临时高清 PNG 文件（自动清理超过 2 小时的旧临时项）
-    static func writeTempPNGFile(cgImage: CGImage, scaleFactor: CGFloat, prefix: String = "Peekly-Pin") -> URL? {
-        guard let pngData = encodePNG(cgImage: cgImage, scaleFactor: scaleFactor) else { return nil }
-        let fm = FileManager.default
-        let dir = fm.temporaryDirectory.appendingPathComponent("PeeklyDrag", isDirectory: true)
-        try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
-
-        if let urls = try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.contentModificationDateKey]) {
-            let cutoff = Date().addingTimeInterval(-7200)
-            for u in urls {
-                if let mtime = (try? u.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate,
-                   mtime < cutoff {
-                    try? fm.removeItem(at: u)
-                }
+    /// 用户按下 ⌘ 拖出时立即开始后台编码，不在鼠标事件内编码、扫描目录或等待磁盘。
+    static func pinDragWriter(cgImage: CGImage, scaleFactor: CGFloat) -> NSPasteboardWriting {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("PeeklyDrag", isDirectory: true)
+        let url = dir.appendingPathComponent("Peekly-Pin-\(UUID()).png")
+        let file = DragFile(url: url)
+        DispatchQueue.global(qos: .userInitiated).async {
+            defer { file.finishWriting() }
+            do {
+                try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+                ClipboardFileBox.pruneStaleFiles(in: dir)
+                guard let data = encodePNG(cgImage: cgImage, scaleFactor: scaleFactor) else { throw CocoaError(.fileWriteUnknown) }
+                try data.write(to: url, options: .atomic)
+            } catch {
+                MSnipLog.error(.export, "Writing temporary PNG failed", error: error)
+                DispatchQueue.main.async { NSSound.beep() }
             }
         }
-
-        let formatter = DateFormatter()
-        formatter.dateFormat = "HHmmss-SSS"
-        let outURL = dir.appendingPathComponent("\(prefix)-\(formatter.string(from: Date())).png")
-        do {
-            try pngData.write(to: outURL, options: .atomic)
-            return outURL
-        } catch {
-            MSnipLog.error(.export, "Writing temporary PNG failed", error: error)
-            return nil
-        }
+        return file.writer()
     }
 
     /// 从剪贴板读取图片（用于桌面按 `⌘2` 触发剪贴板贴图）
@@ -173,7 +164,7 @@ enum ClipboardAndSave {
         }
     }
 
-    private static let quickSaveQueue = DispatchQueue(label: "MSnip.quickSave", qos: .userInitiated, autoreleaseFrequency: .workItem)
+    private static let imageSaveQueue = DispatchQueue(label: "MSnip.imageSave", qos: .userInitiated, autoreleaseFrequency: .workItem)
 
     /// 连续快存按用户操作顺序处理，同一时间只编码一张。只有保存结果交回主线程。
     static func quickSaveImage(
@@ -182,14 +173,20 @@ enum ClipboardAndSave {
         completion: @escaping @MainActor @Sendable (URL?) -> Void
     ) {
         let requestedAt = Date()
-        quickSaveQueue.async {
+        imageSaveQueue.async {
             let url = writeQuickSave(cgImage: cgImage, scaleFactor: scaleFactor, dirURL: directory.url,
                                      format: format, exportAt1x: exportAt1x, filenameTemplate: filenameTemplate, date: requestedAt)
             DispatchQueue.main.async { MainActor.assumeIsolated { completion(url) } }
         }
     }
 
-    static func flushPendingQuickSaves() { quickSaveQueue.sync {} }
+    // 大录屏跨卷复制不能挤占图片编码队列。正常退出前等待两条队列交付已确认的保存。
+    static let mediaSaveQueue = DispatchQueue(label: "MSnip.mediaSave", qos: .userInitiated, autoreleaseFrequency: .workItem)
+
+    static func flushPendingSaves() {
+        imageSaveQueue.sync {}
+        mediaSaveQueue.sync {}
+    }
 
     private static func writeQuickSave(
         cgImage: CGImage, scaleFactor: CGFloat, dirURL: URL,
@@ -228,7 +225,7 @@ enum ClipboardAndSave {
         }
     }
 
-    /// 弹出原生保存对话框（支持切换任意目录、修改后缀格式 PNG/JPG/HEIC/AVIF/BMP/TIFF 或文件名），成功返回保存后的文件 `URL` 与所在目录路径
+    /// 弹出原生保存对话框（支持切换任意目录、修改后缀格式 PNG/JPG/HEIC/AVIF/BMP/TIFF 或文件名），写盘成功后在主线程回传实际路径
     @MainActor
     static func savePNGInteractive(
         cgImage: CGImage,
@@ -236,8 +233,9 @@ enum ClipboardAndSave {
         initialDirectory: String?,
         format: CaptureExportFormat = .png,
         exportAt1x: Bool = false,
-        filenameTemplate: String = SaveFilenameTemplate.defaultTemplate
-    ) -> (url: URL, dir: String)? {
+        filenameTemplate: String = SaveFilenameTemplate.defaultTemplate,
+        onSaved: @escaping @MainActor @Sendable (URL) -> Void
+    ) {
         let effectiveDefault = format.resolvedForCurrentOS
         let defaultName = SaveFilenameTemplate.render(
             template: filenameTemplate,
@@ -257,29 +255,32 @@ enum ClipboardAndSave {
         panel.directoryURL = resolveQuickSaveDirectory(preferred: initialDirectory)
 
         NSApp.activate(ignoringOtherApps: true)
-        guard panel.runModal() == .OK, let url = panel.url else {
-            return nil
-        }
-        let requestedFmt = CaptureExportFormat.from(fileExtension: url.pathExtension) ?? effectiveDefault
-        guard let result = CaptureImageExporter.encodeWithFallback(
-            cgImage: cgImage, scaleFactor: scaleFactor, format: requestedFmt, exportAt1x: exportAt1x
-        ) else {
-            MSnipLog.error(.export, "Image encoding failed format=\(requestedFmt.rawValue) \(cgImage.width)×\(cgImage.height)")
-            return nil
-        }
-        do {
-            let finalURL = try CaptureImageExporter.writeInteractive(
-                data: result.data, to: url, requested: requestedFmt, actual: result.actualFormat
-            )
-            return (finalURL, finalURL.deletingLastPathComponent().standardizedFileURL.path)
-        } catch {
-            MSnipLog.error(.export, "Save panel write (\(result.actualFormat.fileExtension)) failed", error: error)
-            let alert = NSAlert()
-            alert.messageText = L("保存图片失败")
-            alert.informativeText = error.localizedDescription
-            alert.alertStyle = .warning
-            alert.runModal()
-            return nil
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        let requested = CaptureExportFormat.from(fileExtension: url.pathExtension) ?? effectiveDefault
+        saveImage(cgImage, scaleFactor: scaleFactor, to: url, requested: requested, exportAt1x: exportAt1x, onSaved: onSaved)
+    }
+
+    static func saveImage(_ cgImage: CGImage, scaleFactor: CGFloat, to url: URL, requested: CaptureExportFormat,
+                          exportAt1x: Bool, onSaved: @escaping @MainActor @Sendable (URL) -> Void) {
+        imageSaveQueue.async {
+            do {
+                guard let result = CaptureImageExporter.encodeWithFallback(
+                    cgImage: cgImage, scaleFactor: scaleFactor, format: requested, exportAt1x: exportAt1x
+                ) else { throw CocoaError(.fileWriteUnknown) }
+                let saved = try CaptureImageExporter.writeInteractive(
+                    data: result.data, to: url, requested: requested, actual: result.actualFormat
+                )
+                DispatchQueue.main.async { onSaved(saved) }
+            } catch {
+                MSnipLog.error(.export, "Save panel write failed", error: error)
+                DispatchQueue.main.async {
+                    let alert = NSAlert()
+                    alert.messageText = L("保存图片失败")
+                    alert.informativeText = error.localizedDescription
+                    alert.alertStyle = .warning
+                    alert.runModal()
+                }
+            }
         }
     }
 }

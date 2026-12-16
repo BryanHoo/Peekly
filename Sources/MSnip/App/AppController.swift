@@ -83,7 +83,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMe
         VisionWorkerClient.shared.shutdown()
         config.flushPendingSave()
         historyRing.flushPendingWrites()
-        ClipboardAndSave.flushPendingQuickSaves()
+        ClipboardAndSave.flushPendingSaves()
         MSnipLog.info(.app, "Terminate")
         MSnipLog.flush()
     }
@@ -300,14 +300,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMe
             return
         }
         if hasDelayedCapture { delayedCapture.cancel() }
-        if let rec = activeRecording {
-            if rec.focusTrimWindowIfNeeded() {
-                ToastHUD.show(message: L("请先完成或关闭当前录屏剪辑窗口"))
-            } else {
-                ToastHUD.show(message: L("正在录屏中 · 可在菜单栏结束或按 Esc 取消"))
-            }
-            return
-        }
+        if blockCaptureForRecording() { return }
         guard activeSession == nil, activeLongShot == nil, !isCapturing else { return }
         ToastHUD.dismissImmediate()
         selectionBubbleController.dismissImmediate()
@@ -480,6 +473,18 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMe
 
 /// 主控制器一键全屏抓屏扩展
 extension AppController {
+    func blockCaptureForRecording() -> Bool {
+        guard let rec = activeRecording else { return false }
+        if rec.isSaving {
+            ToastHUD.show(message: L("正在保存录屏…"))
+        } else if rec.focusTrimWindowIfNeeded() {
+            ToastHUD.show(message: L("请先完成或关闭当前录屏剪辑窗口"))
+        } else {
+            ToastHUD.show(message: L("正在录屏中 · 可在菜单栏结束或按 Esc 取消"))
+        }
+        return true
+    }
+
     /// 一键抓取鼠标所在显示器整屏（菜单触发时按住 ⌥ 强制直接快存；快捷键触发按偏好设定执行）
     @objc func captureCurrentFullScreen() {
         performFullScreenCapture(fromMenu: true)
@@ -494,14 +499,7 @@ extension AppController {
             return
         }
         if hasDelayedCapture { delayedCapture.cancel() }
-        if let rec = activeRecording {
-            if rec.focusTrimWindowIfNeeded() {
-                ToastHUD.show(message: L("请先完成或关闭当前录屏剪辑窗口"))
-            } else {
-                ToastHUD.show(message: L("正在录屏中 · 可在菜单栏结束或按 Esc 取消"))
-            }
-            return
-        }
+        if blockCaptureForRecording() { return }
         guard activeSession == nil, activeLongShot == nil, !isCapturing else { return }
         let mouse = NSEvent.mouseLocation
         let targetScreen = NSScreen.screens.first(where: { $0.frame.contains(mouse) })
@@ -550,9 +548,9 @@ extension AppController {
                   let cg = self.historyRing.loadCGImage(for: entry) else { return nil }
             return (cg, entry.scaleFactor)
         }
-        qa.onResolveHistoryFileURL = { [weak self] id in
+        qa.onResolveHistoryDragWriter = { [weak self] id in
             guard let self, let entry = self.historyRing.entries.first(where: { $0.id == id }) else { return nil }
-            return self.historyRing.fileURL(for: entry)
+            return self.historyRing.dragWriter(for: entry)
         }
         let activeScreen: () -> NSScreen? = {
             let pt = NSEvent.mouseLocation

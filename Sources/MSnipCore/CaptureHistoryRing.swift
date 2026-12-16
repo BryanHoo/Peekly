@@ -131,7 +131,7 @@ public final class CaptureHistoryRing: @unchecked Sendable {
 
     private let stateLock = NSLock()
     private var _entries: [CaptureHistoryEntry] = []
-    private var inFlightImages: [UUID: CGImage] = [:]
+    private var inFlightImages: [UUID: (image: CGImage, file: DragFile)] = [:]
     /// 刚截的图预烘焙的大缩略图，只留到 thumb 文件写完；不放进 `thumbCache`，否则截图后没再打开过暂存架时会一直常驻（每张占 112 KB 位图内存）
     private var inFlightThumbs: [UUID: CGImage] = [:]
     /// 暂存架读过的大缩略图，暂存架闲置销毁时由 `releaseShelfThumbnailCache()` 清空
@@ -235,7 +235,8 @@ public final class CaptureHistoryRing: @unchecked Sendable {
 
         stateLock.lock()
         guard _maxCount > 0 else { stateLock.unlock(); return nil }
-        inFlightImages[id] = cgImage
+        let file = DragFile(url: directoryURL.appendingPathComponent(entry.fileName))
+        inFlightImages[id] = (cgImage, file)
         if let thumbCG { inFlightThumbs[id] = thumbCG }
         if let menuNS { menuIconCache[id] = menuNS }
         _entries.insert(entry, at: 0)
@@ -265,7 +266,10 @@ public final class CaptureHistoryRing: @unchecked Sendable {
             if shouldWrite {
                 try? fm.createDirectory(at: dirURL, withIntermediateDirectories: true)
                 Self.writePNG(cgImage: cgImage, scaleFactor: normScale, to: dirURL.appendingPathComponent(entry.fileName))
-                if let thumbCG { Self.writePNG(cgImage: thumbCG, scaleFactor: 2.0, to: dirURL.appendingPathComponent(entry.thumbFileName)) }
+            }
+            file.finishWriting()
+            if shouldWrite, let thumbCG {
+                Self.writePNG(cgImage: thumbCG, scaleFactor: 2.0, to: dirURL.appendingPathComponent(entry.thumbFileName))
             }
             if let data = try? JSONEncoder().encode(snapshotEntries) {
                 try? data.write(to: idxURL, options: .atomic)
@@ -284,7 +288,7 @@ public final class CaptureHistoryRing: @unchecked Sendable {
 
     public func loadCGImage(for entry: CaptureHistoryEntry) -> CGImage? {
         stateLock.lock()
-        if let pending = inFlightImages[entry.id] { stateLock.unlock(); return pending }
+        if let pending = inFlightImages[entry.id] { stateLock.unlock(); return pending.image }
         stateLock.unlock()
 
         let url = directoryURL.appendingPathComponent(entry.fileName)
@@ -293,13 +297,14 @@ public final class CaptureHistoryRing: @unchecked Sendable {
         return CGImageSourceCreateImageAtIndex(src, 0, opts as CFDictionary)
     }
 
-    /// 仅当该条目仍在后台落盘队列中时才等待写盘完成，已落盘条目零阻塞立即返回路径
+    /// 未落盘的截图只提供延迟读取项，已落盘的截图直接拖原文件。
+    package func dragWriter(for entry: CaptureHistoryEntry) -> NSPasteboardWriting? {
+        if let file = stateLock.withLock({ inFlightImages[entry.id]?.file }) { return file.writer() }
+        return fileURL(for: entry) as NSURL?
+    }
+
     public func fileURL(for entry: CaptureHistoryEntry) -> URL? {
-        let isPending: Bool = {
-            stateLock.lock(); defer { stateLock.unlock() }
-            return inFlightImages[entry.id] != nil
-        }()
-        if isPending { Self.ioQueue.sync {} }
+        if let file = stateLock.withLock({ inFlightImages[entry.id]?.file }) { return file.resolvedURL() }
         let url = directoryURL.appendingPathComponent(entry.fileName)
         return FileManager.default.fileExists(atPath: url.path) ? url : nil
     }
@@ -315,7 +320,7 @@ public final class CaptureHistoryRing: @unchecked Sendable {
         stateLock.lock()
         if let cached = menuIconCache[entry.id] { stateLock.unlock(); return cached }
         let cachedThumb = thumbCache[entry.id] ?? inFlightThumbs[entry.id]
-        let pendingFull = inFlightImages[entry.id]
+        let pendingFull = inFlightImages[entry.id]?.image
         stateLock.unlock()
 
         let srcCG: CGImage?
@@ -352,7 +357,7 @@ public final class CaptureHistoryRing: @unchecked Sendable {
         stateLock.lock()
         if let cached = thumbCache[entry.id] { stateLock.unlock(); return cached }
         if let pendingThumb = inFlightThumbs[entry.id] { stateLock.unlock(); return pendingThumb }
-        let pendingFull = inFlightImages[entry.id]
+        let pendingFull = inFlightImages[entry.id]?.image
         stateLock.unlock()
 
         if let pendingFull, let baked = Self.makeThumbnailCGImage(from: pendingFull) {

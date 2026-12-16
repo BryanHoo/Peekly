@@ -503,14 +503,7 @@ extension AppController {
             runAfterStatusMenuDismissed(fromMenuClick: fromMenu) { [weak self] in self?.repeatLastCapture(nil) }
             return
         }
-        if let rec = activeRecording {
-            if rec.focusTrimWindowIfNeeded() {
-                ToastHUD.show(message: L("请先完成或关闭当前录屏剪辑窗口"))
-            } else {
-                ToastHUD.show(message: L("正在录屏中 · 可在菜单栏结束或按 Esc 取消"))
-            }
-            return
-        }
+        if blockCaptureForRecording() { return }
         guard activeSession == nil, activeLongShot == nil, !isCapturing else { return }
         guard let target = OverlaySession.lastCaptureTarget else {
             startCapture()
@@ -567,33 +560,33 @@ extension AppController {
             guard let self else { return }
             guard let url else { ToastHUD.show(message: L("保存图片失败")); return }
             if let directoryPath { self.config.recordSaveDirectory(directoryPath); self.config.save(); self.rebuildMenu() }
-            self.presentScreenshotFeedback(
-                entry: historyEntry, img: img, scale: scale, savedURL: url, triggerKind: .fileOrRecording, statusPrefix: L("已保存"),
-                fallbackMessage: L("✓ 已保存截图至「%@」", url.deletingLastPathComponent().lastPathComponent),
-                fallbackSubtitle: url.path.replacingOccurrences(of: NSHomeDirectory(), with: "~"),
-                fallbackActionTitle: L("在访达中显示"),
-                fallbackOnAction: { [weak self] in self?.activeSession?.cancel(); ClipboardAndSave.revealInFinder(url) }
-            )
+            self.showSavedImage(url, img: img, scale: scale, historyEntry: historyEntry)
         }
     }
 
+    private func showSavedImage(_ url: URL, img: CGImage, scale: CGFloat, historyEntry: CaptureHistoryEntry?) {
+        self.presentScreenshotFeedback(
+            entry: historyEntry, img: img, scale: scale, savedURL: url, triggerKind: .fileOrRecording, statusPrefix: L("已保存"),
+            fallbackMessage: L("✓ 已保存截图至「%@」", url.deletingLastPathComponent().lastPathComponent),
+            fallbackSubtitle: url.path.replacingOccurrences(of: NSHomeDirectory(), with: "~"),
+            fallbackActionTitle: L("在访达中显示"),
+            fallbackOnAction: { [weak self] in self?.activeSession?.cancel(); ClipboardAndSave.revealInFinder(url) }
+        )
+    }
+
     func performInteractiveSave(img: CGImage, scale: CGFloat, historyEntry: CaptureHistoryEntry? = nil) {
-        guard let res = ClipboardAndSave.savePNGInteractive(
+        ClipboardAndSave.savePNGInteractive(
             cgImage: img, scaleFactor: scale,
             initialDirectory: config.recentSaveDirectories.first ?? config.lastSaveDirectory,
             format: config.exportImageFormat, exportAt1x: config.exportAt1xScale,
             filenameTemplate: config.filenameTemplate
-        ) else { return }
-        config.recordSaveDirectory(res.dir); config.save(); rebuildMenu()
-        let folderName = URL(fileURLWithPath: res.dir).lastPathComponent
-        let shortPath = res.url.path.replacingOccurrences(of: NSHomeDirectory(), with: "~")
-        presentScreenshotFeedback(
-            entry: historyEntry, img: img, scale: scale, savedURL: res.url, triggerKind: .fileOrRecording, statusPrefix: L("已保存"),
-            fallbackMessage: L("✓ 已保存截图至「%@」", folderName),
-            fallbackSubtitle: shortPath,
-            fallbackActionTitle: L("在访达中显示"),
-            fallbackOnAction: { [weak self] in self?.activeSession?.cancel(); ClipboardAndSave.revealInFinder(res.url) }
-        )
+        ) { [weak self] url in
+            guard let self else { return }
+            self.config.recordSaveDirectory(url.deletingLastPathComponent().standardizedFileURL.path)
+            self.config.scheduleSave()
+            self.rebuildMenu()
+            self.showSavedImage(url, img: img, scale: scale, historyEntry: historyEntry)
+        }
     }
 
     func captureAndExportIsolatedWindow(

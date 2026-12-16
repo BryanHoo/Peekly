@@ -27,6 +27,21 @@ public struct GIFFrameTrack: Sendable {
 
 /// 纯原生 MP4 / GIF 统一后期剪辑、抽帧与转码管线（零 ffmpeg 依赖，全程流式释放内存）
 public enum MediaClipExporter {
+    /// 跨卷保存时只在目标目录内替换，失败则原文件和临时录屏均保留。只有另存面板确认过的路径允许覆盖。
+    package static func saveRecording(from source: URL, to destination: URL, allowReplacement: Bool) throws {
+        let fm = FileManager.default
+        let staging = destination.deletingLastPathComponent().appendingPathComponent(".peekly-saving-\(UUID())")
+        defer { try? fm.removeItem(at: staging) }
+        try fm.copyItem(at: source, to: staging)
+        if allowReplacement && fm.fileExists(atPath: destination.path) {
+            _ = try fm.replaceItemAt(destination, withItemAt: staging)
+        } else {
+            try fm.moveItem(at: staging, to: destination)
+        }
+        if source.standardizedFileURL != destination.standardizedFileURL { try? fm.removeItem(at: source) }
+    }
+
+
     /// 读取 GIF 时间轴元数据（按 ImageIO 规范优先取 UnclampedDelayTime，缺失时按 0.1s 兜底）
     public static func loadGIFTrack(from url: URL) -> GIFFrameTrack? {
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }

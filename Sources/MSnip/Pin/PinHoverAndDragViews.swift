@@ -351,11 +351,8 @@ final class PinContentView: NSView, NSDraggingSource {
     }
 
     func startPNGFileDrag(with event: NSEvent, cgImage: CGImage, scaleFactor: CGFloat) {
-        guard let fileURL = ClipboardAndSave.writeTempPNGFile(cgImage: cgImage, scaleFactor: scaleFactor) else {
-            NSSound.beep()
-            return
-        }
-        let item = NSDraggingItem(pasteboardWriter: fileURL as NSURL)
+        let writer = ClipboardAndSave.pinDragWriter(cgImage: cgImage, scaleFactor: scaleFactor)
+        let item = NSDraggingItem(pasteboardWriter: writer)
         let aspect = CGFloat(cgImage.width) / max(1.0, CGFloat(cgImage.height))
         let maxSide: CGFloat = 150
         let thumbSize = aspect >= 1.0

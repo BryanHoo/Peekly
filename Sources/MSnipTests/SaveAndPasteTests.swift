@@ -29,6 +29,34 @@ func testSaveAndPasteSafety() throws {
     CaptureHistoryRing(directoryURL: dir).flushPendingWrites()
     check(!fm.fileExists(atPath: shot.path), "重启清理未登记的孤立截图")
 
+    // 文件就绪前即可声明拖拽类型。释放生产者后，拖拽项仍须能兑现有效 URL。
+    let dragURL = dir.appendingPathComponent("drag.png")
+    let writer = try autoreleasepool {
+        let file = DragFile(url: dragURL)
+        let writer = file.writer()
+        check(writer.types.contains(.fileURL), "拖动开始时应立即声明标准文件 URL")
+        try Data([7]).write(to: dragURL)
+        file.finishWriting()
+        return writer
+    }
+    check(writer.data(forType: .fileURL) == dragURL.dataRepresentation, "拖拽项应在写完后交付原文件")
+    let failed = DragFile(url: dir.appendingPathComponent("missing.png"))
+    failed.finishWriting()
+    check(failed.writer().data(forType: .fileURL) == nil, "写入失败不能交付空路径")
+
+    let clip = dir.appendingPathComponent("temp.mp4"), target = dir.appendingPathComponent("saved.mp4")
+    try Data([8]).write(to: clip)
+    try Data([9]).write(to: target)
+    do {
+        try MediaClipExporter.saveRecording(from: clip, to: target, allowReplacement: false)
+        check(false, "录屏快存不能覆盖同名文件")
+    } catch CocoaError.fileWriteFileExists {}
+    check((try? Data(contentsOf: target)) == Data([9]) && (try? Data(contentsOf: clip)) == Data([8]), "失败后保留原文件和临时录屏")
+    let files = try fm.contentsOfDirectory(atPath: dir.path)
+    check(!files.contains { $0.hasPrefix(".peekly-saving-") }, "交付失败后回收隐藏副本")
+    try MediaClipExporter.saveRecording(from: clip, to: target, allowReplacement: true)
+    check((try? Data(contentsOf: target)) == Data([8]) && !fm.fileExists(atPath: clip.path), "确认覆盖后交付并回收临时录屏")
+
     let original = dir.appendingPathComponent("Report.png")
     let requested = dir.appendingPathComponent("Report.jpg")
     try Data([3]).write(to: original)
