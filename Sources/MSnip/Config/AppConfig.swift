@@ -357,14 +357,20 @@ enum LaunchAtLoginManager {
         return enabled
     }
 
-    /// 旧版写入的 LaunchAgent 不带 `--tray`，登录自启会被当成手动打开；启动时只在原参数后补上，
-    /// 不改可执行路径（从 DMG、构建目录或 `swift run` 启动时不会把自启改指向临时副本）
+    /// 复用旧标签，避免同一用户注册两个登录项。只在正式安装位置迁移旧版路径。
     static func upgradeLegacyAgentIfNeeded() {
         guard let data = try? Data(contentsOf: plistURL),
               var plist = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
-              let args = plist["ProgramArguments"] as? [String], !args.isEmpty, !args.contains("--tray")
-        else { return }
-        plist["ProgramArguments"] = args + ["--tray"]
+              plist["Label"] as? String == agentLabel,
+              let args = plist["ProgramArguments"] as? [String], !args.isEmpty else { return }
+        var updated = args
+        if args[0] == "/Applications/MSnip.app/Contents/MacOS/MSnip",
+           Bundle.main.executablePath == "/Applications/Peekly.app/Contents/MacOS/Peekly" {
+            updated[0] = "/Applications/Peekly.app/Contents/MacOS/Peekly"
+        }
+        if !updated.contains("--tray") { updated.append("--tray") }
+        guard updated != args else { return }
+        plist["ProgramArguments"] = updated
         _ = writeAgentPlist(plist)
     }
 

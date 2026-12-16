@@ -16,7 +16,6 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-BUNDLE_ID="top.xy.msnip"
 ENTITLEMENTS="$ROOT_DIR/Resources/MSnip.entitlements"
 
 fail() {
@@ -67,6 +66,7 @@ fi
 APP="${1:-}"
 [ -n "$APP" ] && [ -d "$APP" ] || fail "用法：bash scripts/notarize.sh <Peekly.app> | --check"
 
+BUNDLE_ID="$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$APP/Contents/Info.plist")"
 check_tools
 IDENTITY="$(resolve_identity)" || exit 1
 resolve_notary_args

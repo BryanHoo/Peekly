@@ -143,6 +143,27 @@ public enum OCRAutoPresentation {
     }
 }
 
+package enum PeeklyIdentity {
+    package static let bundleID = "com.bryanhoo.Peekly"
+    package static let legacyID = "top.xy.msnip"
+
+    /// 只迁移用户主动选择的偏好。权限凭据和更新缓存绑定旧应用身份，不能带到新版。
+    package static func migratePreferences(_ defaults: UserDefaults, from legacy: String, to current: String) {
+        var domain = defaults.persistentDomain(forName: current) ?? [:]
+        let marker = "Peekly.migratedMSnipPreferences"
+        guard domain[marker] == nil else { return }
+        let old = defaults.persistentDomain(forName: legacy) ?? [:]
+        for (key, value) in old where domain[key] == nil {
+            if key == "AppleLanguages" || key == "msnip.dismissedDefaultHotKeyHints" ||
+                key.hasPrefix("MSnip.SettingsWindow.") || key.hasPrefix("MSnip.ResultWindow.") {
+                domain[key] = value
+            }
+        }
+        domain[marker] = true
+        defaults.setPersistentDomain(domain, forName: current)
+    }
+}
+
 /// 命令行参数与 `peekly://` URL Scheme 统一启动动作（适配 Raycast / Alfred / Apple Shortcuts / 终端联动）
 public enum MSnipLaunchCommand: String, CaseIterable, Codable, Sendable {
     case capture
@@ -161,7 +182,7 @@ public enum MSnipLaunchCommand: String, CaseIterable, Codable, Sendable {
     case settings
     case tray
 
-    public static let ipcNotificationName = "top.xy.msnip.remoteCommand"
+    public static let ipcNotificationName = PeeklyIdentity.bundleID + ".remoteCommand"
 
     /// 解析命令行参数（支持 `--enter=ocr` / `--ocr` / `--capture` / `--shelf` 等常见写法）
     public static func parse(arguments: [String]) -> MSnipLaunchCommand? {
@@ -377,7 +398,7 @@ public enum ShelfDynamicIslandDetector {
 
     private static func isIgnoredWindow(_ w: ShelfExternalWindow) -> Bool {
         if let bid = w.bundleIdentifier?.trimmingCharacters(in: .whitespaces).lowercased(), !bid.isEmpty {
-            if bid.hasPrefix("com.apple.") || bid == "top.xy.msnip" { return true }
+            if bid.hasPrefix("com.apple.") || bid == PeeklyIdentity.legacyID || bid == PeeklyIdentity.bundleID.lowercased() { return true }
         }
         return ignoredOwners.contains(w.ownerName.trimmingCharacters(in: .whitespaces).lowercased())
     }

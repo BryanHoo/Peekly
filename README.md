@@ -223,6 +223,8 @@ Built exclusively on Apple's built-in frameworks (AppKit, ScreenCaptureKit, Visi
 <a id="install"></a>
 ## Direct Download & Permissions
 
+**Upgrading from an older build**　Peekly’s bundle ID changed from `top.xy.msnip` to `com.bryanhoo.Peekly`. Quit the old app and install the new build manually once. The old updater only accepts the previous ID. Settings and screenshot history stay in their existing folders. Review permission prompts and login items to keep the old app from launching alongside Peekly.
+
 Download `Peekly-v*-macOS-arm64.zip` for Apple silicon (M1 and later) from [GitHub Releases](https://github.com/BryanHoo/Peekly/releases).
 
 Unzip the Developer ID-signed and Apple-notarized package, then drag **Peekly.app** into Applications. Future updates install in-app with one click (SHA-256 and signature verified).

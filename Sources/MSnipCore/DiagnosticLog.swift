@@ -16,7 +16,7 @@ public enum MSnipLogLevel: String, Sendable {
     }
 }
 
-/// 日志分类：同时作为系统统一日志的 category，便于在「控制台」App 中按 `top.xy.msnip` 子系统过滤
+/// 日志分类：同时作为系统统一日志的 category，便于在「控制台」App 中按 `com.bryanhoo.Peekly` 子系统过滤
 public enum MSnipLogCategory: String, Sendable {
     case app, permission, capture, recording, hotkey, export, ocr, translation, latex, config, ui
 }
@@ -249,11 +249,11 @@ public final class DiagnosticLogFile: @unchecked Sendable {
     }
 }
 
-/// 全局日志入口：所有消息先脱敏，再同时写入系统统一日志（子系统 `top.xy.msnip`）与本地滚动文件。
+/// 全局日志入口：所有消息先脱敏，再同时写入系统统一日志（子系统 `com.bryanhoo.Peekly`）与本地滚动文件。
 /// 隐私约定：只记录事件、状态、计数与错误码，绝不传入截图内容、识别/翻译文本、API Key、接口地址或完整路径。
 /// 未调用 `bootstrap` 时（如单测）只写系统日志，不落盘。
 public enum MSnipLog {
-    public static let subsystem = "top.xy.msnip"
+    public static let subsystem = PeeklyIdentity.bundleID
     private static let lock = NSLock()
     private static var file: DiagnosticLogFile?
 

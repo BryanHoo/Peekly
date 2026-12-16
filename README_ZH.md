@@ -224,6 +224,8 @@ bash scripts/install.sh --rebuild
 <a id="安装"></a>
 ## 直接下载与系统权限
 
+**从旧版升级**　Peekly 的应用标识已从 `top.xy.msnip` 改为 `com.bryanhoo.Peekly`。请退出旧版后手动安装一次，旧版更新器无法安装新标识的应用。配置和截图历史沿用原目录。首次打开请按系统提示重新授权，并检查登录项，避免同时启动旧版。
+
 前往 [GitHub Releases](https://github.com/BryanHoo/Peekly/releases) 下载适用于 Apple 芯片（M1 及以上）的 `Peekly-v*-macOS-arm64.zip`。
 
 安装包已使用 Developer ID 签名并通过 Apple 公证，解压后拖入「应用程序」即可打开。后续可在应用内一键下载、校验签名并自动重启升级。

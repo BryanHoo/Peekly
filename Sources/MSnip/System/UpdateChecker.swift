@@ -345,7 +345,7 @@ final class UpdateChecker {
         let binURL = stagedAppURL.appendingPathComponent("Contents/MacOS/Peekly")
         guard let plistData = try? Data(contentsOf: plistURL),
               let plist = (try? PropertyListSerialization.propertyList(from: plistData, format: nil)) as? [String: Any],
-              plist["CFBundleIdentifier"] as? String == "top.xy.msnip",
+              plist["CFBundleIdentifier"] as? String == PeeklyIdentity.bundleID,
               let rawVer = plist["CFBundleShortVersionString"] as? String,
               AppVersion(rawVer) == expectedVersion,
               let binHandle = try? FileHandle(forReadingFrom: binURL) else {
@@ -383,9 +383,9 @@ final class UpdateChecker {
 
         // 若替换后为无证书 ad-hoc 签名，旧 CDHash 在系统设置里的授权记录已失效；顺手清掉僵尸记录避免出现「假开启开关」
         if UpdateCheck.isAdHocSigned(codesignOutput: stagedCodeInfo) {
-            _ = runTool("/usr/bin/tccutil", ["reset", "ScreenCapture", "top.xy.msnip"])
-            _ = runTool("/usr/bin/tccutil", ["reset", "Accessibility", "top.xy.msnip"])
-            _ = runTool("/usr/bin/tccutil", ["reset", "Microphone", "top.xy.msnip"])
+            _ = runTool("/usr/bin/tccutil", ["reset", "ScreenCapture", PeeklyIdentity.bundleID])
+            _ = runTool("/usr/bin/tccutil", ["reset", "Accessibility", PeeklyIdentity.bundleID])
+            _ = runTool("/usr/bin/tccutil", ["reset", "Microphone", PeeklyIdentity.bundleID])
         }
     }
 

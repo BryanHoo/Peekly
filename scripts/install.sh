@@ -5,12 +5,17 @@ ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT_DIR"
 
 APP_NAME="Peekly"
-BUNDLE_ID="top.xy.msnip"
+BUNDLE_ID="com.bryanhoo.Peekly"
 SRC_APP="$ROOT_DIR/dist/$APP_NAME.app"
 DEST_APP="/Applications/$APP_NAME.app"
 LSREGISTER="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
 
-if [ "${1:-}" = "--rebuild" ] || [ ! -d "$SRC_APP" ]; then
+# 改名之前的应用可能还在录屏，避免强制中断或让新旧实例同时写入历史。
+if pgrep -x MSnip >/dev/null; then
+    echo "请先退出旧版 MSnip 后重新安装。" >&2
+    exit 1
+fi
+if [ "${1:-}" = "--rebuild" ] || [ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$SRC_APP/Contents/Info.plist" 2>/dev/null || true)" != "$BUNDLE_ID" ]; then
     echo "==> 构建最新本机 Release 应用包..."
     bash "$ROOT_DIR/scripts/bundle.sh" --local-cert
 fi
