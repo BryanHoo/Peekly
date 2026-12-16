@@ -31,13 +31,17 @@ Zero third-party dependencies · 0% idle CPU · Local-first privacy · Free for 
 <a id="quick-install"></a>
 ## Quick Install
 
+On an Apple silicon Mac running macOS 14 or later, download the ZIP, unzip it, and drag **Peekly.app** into Applications. [Download the latest release](https://github.com/BryanHoo/Peekly/releases/latest) · [Changelog](CHANGELOG.md)
+
+To build from source, install Xcode Command Line Tools (`xcode-select --install`), then run the following commands.
+
 ```bash
 git clone https://github.com/BryanHoo/Peekly.git
 cd Peekly
 bash scripts/install.sh --rebuild
 ```
 
-Requires Xcode Command Line Tools (`xcode-select --install`). Quit any running copy of the upstream app first. ZIP downloads will be available on [GitHub Releases](https://github.com/BryanHoo/Peekly/releases) after the first release.
+If MSnip is running, quit it first. See [upgrade and permission instructions](#install).
 
 <a id="how-it-compares"></a>
 ## How it compares

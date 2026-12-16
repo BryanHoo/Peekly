@@ -32,13 +32,17 @@
 <a id="快速安装"></a>
 ## 快速安装
 
+适用于运行 macOS 14 或更新版本的 Apple 芯片 Mac。下载 ZIP 后解压，将 **Peekly.app** 拖入「应用程序」。[下载最新版](https://github.com/BryanHoo/Peekly/releases/latest) · [更新日志](CHANGELOG.md)
+
+从源码安装时，先安装 Xcode 命令行工具（`xcode-select --install`），再运行以下命令。
+
 ```bash
 git clone https://github.com/BryanHoo/Peekly.git
 cd Peekly
 bash scripts/install.sh --rebuild
 ```
 
-需要先安装 Xcode 命令行工具（`xcode-select --install`）。如果正在运行原版应用，请先退出。首个版本发布后，也可从 [GitHub Releases](https://github.com/BryanHoo/Peekly/releases) 下载。
+若 MSnip 正在运行，请先退出。详见[升级与权限说明](#安装)。
 
 <a id="和常见截图工具比较"></a>
 ## 功能与性能对比
