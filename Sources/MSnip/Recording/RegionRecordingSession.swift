@@ -511,7 +511,7 @@ extension RegionRecordingSession {
     }
 
     /// 直接录屏和剪辑导出共用同一条交付路径。只在主线程选目标、切换状态和更新界面。
-    func deliverRecording(_ url: URL, format: RecordingFormat, mode: RecordingSaveMode) {
+    func deliverRecording(_ url: URL, format: RecordingFormat, mode: RecordingSaveMode, destination: URL? = nil) {
         guard !closed, !isSaving else { return }
         if mode == .copy {
             ClipboardAndSave.copyMediaFileToClipboard(fileURL: url)
@@ -519,7 +519,7 @@ extension RegionRecordingSession {
             return
         }
         isSaving = true
-        let selected = mode == .saveAs ? promptSaveMedia(format: format) : nil
+        let selected = mode == .saveAs ? (destination ?? promptSaveMedia(format: format)) : nil
         guard !closed else { return }
         if mode == .saveAs && selected == nil {
             isSaving = false
@@ -556,7 +556,7 @@ extension RegionRecordingSession {
         }
     }
 
-    private func promptSaveMedia(format: RecordingFormat) -> URL? {
+    func promptSaveMedia(format: RecordingFormat) -> URL? {
         let panel = NSSavePanel()
         let df = DateFormatter(); df.dateFormat = "yyyyMMdd-HHmmss"
         panel.nameFieldStringValue = "Peekly-\(df.string(from: Date())).\(format.rawValue)"

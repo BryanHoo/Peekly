@@ -21,7 +21,12 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMe
     var renderedHistoryMenuIDs: [UUID] = []
     var config = AppConfig.load()
     let hotKeyManager = HotKeyManager()
-    lazy var historyRing = CaptureHistoryRing(maxCount: config.captureHistoryLimit)
+    lazy var historyRing = CaptureHistoryRing(maxCount: config.captureHistoryLimit) { [weak self] in
+        guard let self else { return }
+        self.rebuildMenu()
+        if self.hasShelfInitialized { self.shelfController.refreshIfVisible() }
+        ToastHUD.show(message: L("未能保存截图历史"), essential: true)
+    }
     let pinManager = PinManager()
     let updateChecker = UpdateChecker()
     var hasDelayedCapture = false

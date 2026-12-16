@@ -78,7 +78,7 @@ enum SelectionTextGrabber {
             return GrabResult(text: nil, sourceApp: frontApp, needsAccessibilityHint: false, copyBlocked: blocked)
         }
         let copied = await copyViaControlledCommand(
-            selectAllFirst: false, waitModifiers: false,
+            waitModifiers: false,
             menuItem: command.menuItem, allowKeystroke: command.plan != .menuPress
         )
         releaseOnReturn = !copied.watchingLateCopy
@@ -150,19 +150,54 @@ enum SelectionTextGrabber {
 
     // MARK: - Tier 2: Controlled ⌘C Fallback & Lossless Pasteboard Restore
 
-    /// 供「翻译并原地替换」使用的受控剪贴板取词（支持先 `⌘A` 再 `⌘C`），完成后无损还原原剪贴板
-    static func copyFromFocusedInput(selectAllFirst: Bool) async -> String? {
-        guard reserve() else { return nil }
-        let copied = await copyViaControlledCommand(selectAllFirst: selectAllFirst, waitModifiers: true)
-        if !copied.watchingLateCopy { isBusy = false }
-        return copied.text
+    /// 选区与全选共用一次占位和快照。回填前只复核仍被选中的原文，绝不重新全选用户后来输入的内容。
+    static func copyFromFocusedInput(
+        board: NSPasteboard = .general,
+        sendKey: @MainActor (Int) -> Void = postSyntheticCommandKey,
+        expectedSelection: String? = nil,
+        validate: () async -> InputReplacementFailure?
+    ) async -> Result<InputReplacementSnapshot, InputReplacementFailure> {
+        guard reserve() else { return .failure(.unreadable) }
+        defer { isBusy = false }
+        guard let snapshot = beginBorrow(board) else { return .failure(.clipboardUnavailable) }
+        var copiedCount: Int?
+        defer { finishBorrow(snapshot, restoring: copiedCount) }
+
+        func checkTarget() async -> InputReplacementFailure? {
+            if let failure = await validate() { return failure }
+            guard !Task.isCancelled else { return .focusChanged }
+            return board.changeCount == snapshot.originalCount ? nil : .clipboardUnavailable
+        }
+        for whole in [false, true] {
+            await waitForPhysicalModifiersRelease()
+            if let failure = await checkTarget() { return .failure(failure) }
+            if whole {
+                sendKey(kVK_ANSI_A)
+                try? await Task.sleep(nanoseconds: 55_000_000)
+                if let failure = await checkTarget() { return .failure(failure) }
+            }
+            sendKey(kVK_ANSI_C)
+            // 复制已发出，即使上层取消也要等迟到写入并恢复；不能把慢应用的选区当成整段。
+            let changed = await Task { @MainActor in
+                await waitForChange(of: board, from: snapshot.originalCount, seconds: copyWaitSeconds + lateCopyWatchSeconds)
+            }.value
+            if !changed {
+                if expectedSelection != nil { return .failure(.selectionChanged) }
+                continue
+            }
+            copiedCount = board.changeCount
+            guard let text = board.string(forType: .string) else { return .failure(.emptyContent) }
+            if let expectedSelection, !text.utf16.elementsEqual(expectedSelection.utf16) { return .failure(.selectionChanged) }
+            return InputReplacementSnapshot.makeFromClipboard(text: text, replacesWholeInput: whole)
+        }
+        return .failure(.emptyContent)
     }
 
     /// 供悬浮译标在 AX 不透明应用中使用的紧凑无损取词（执行方式由 `planClipboardCommand` 按菜单项与鼠标下的元素决定）
     static func copySelectionForBubble(command: ClipboardCommand, waitModifiers: Bool) async -> String? {
         guard command.plan != .skip, reserve() else { return nil }
         let copied = await copyViaControlledCommand(
-            selectAllFirst: false, waitModifiers: waitModifiers,
+            waitModifiers: waitModifiers,
             waitSeconds: 0.16, lateWatchSeconds: 0.35,
             menuItem: command.menuItem, allowKeystroke: command.plan != .menuPress
         )
@@ -170,10 +205,9 @@ enum SelectionTextGrabber {
         return copied.text
     }
 
-    /// 统一受控复制通道（划词兜底、悬浮译标与原地替换共用，消除重复异步状态机）；`watchingLateCopy` 为真时由迟到观察任务还原剪贴板并释放 `isBusy`。
+    /// 划词兜底与悬浮译标共用受控复制通道；`watchingLateCopy` 为真时由迟到观察任务还原剪贴板并释放 `isBusy`。
     /// 给了 `menuItem` 时先点菜单项；`allowKeystroke` 为假时不发任何按键
     private static func copyViaControlledCommand(
-        selectAllFirst: Bool,
         waitModifiers: Bool,
         waitSeconds: Double = copyWaitSeconds,
         lateWatchSeconds: Double = lateCopyWatchSeconds,
@@ -187,7 +221,7 @@ enum SelectionTextGrabber {
         func canSendKey() -> Bool {
             !Task.isCancelled && pid != nil && currentExternalFrontmostApp()?.processIdentifier == pid && pb.changeCount == beforeCount
         }
-        if let menuItem, !selectAllFirst {
+        if let menuItem {
             // 菜单项超时也可能已经执行，所以不看返回值，只看剪贴板有没有变化
             SelectionAXReader.pressMenuItem(menuItem)
             let menuWait = allowKeystroke ? min(0.12, waitSeconds) : waitSeconds
@@ -205,11 +239,6 @@ enum SelectionTextGrabber {
             return (nil, true)
         }
         if waitModifiers { await waitForPhysicalModifiersRelease() }
-        if selectAllFirst {
-            guard canSendKey() else { finishBorrow(snapshot, restoring: nil); return (nil, false) }
-            postSyntheticCommandKey(kVK_ANSI_A)
-            try? await Task.sleep(nanoseconds: 55_000_000)
-        }
         guard canSendKey() else { finishBorrow(snapshot, restoring: nil); return (nil, false) }
         postSyntheticCommandKey(kVK_ANSI_C)
 
@@ -238,7 +267,7 @@ enum SelectionTextGrabber {
 
     private static func waitForChange(of pb: NSPasteboard, from count: Int, seconds: Double) async -> Bool {
         let deadline = ProcessInfo.processInfo.systemUptime + seconds
-        while ProcessInfo.processInfo.systemUptime < deadline {
+        while !Task.isCancelled && ProcessInfo.processInfo.systemUptime < deadline {
             try? await Task.sleep(nanoseconds: 15_000_000)
             if pb.changeCount != count { return true }
         }

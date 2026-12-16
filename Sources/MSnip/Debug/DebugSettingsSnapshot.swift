@@ -101,6 +101,7 @@ enum DebugSettingsSnapshot {
             }
             textTrans.windowWillClose(Notification(name: NSWindow.willCloseNotification))
             if let stageSample = sampleImage(width: 640, height: 360) {
+                formFailures += auditMediaThumbnail(stageSample)
                 let trimMP4 = RecordingTrimWindowController(); trimMP4Probe = trimMP4
                 trimMP4.debugPrepareForAudit(format: .mp4, sampleImage: stageSample)
                 if let root = trimMP4.window?.contentView {
@@ -144,6 +145,7 @@ enum DebugSettingsSnapshot {
         accessibilityFailures += ShelfPanelController.auditScrollBounds(to: outDir, suffix: suffix)
         accessibilityFailures += LongShotControlBarView.auditControls()
         formFailures += auditQuickSaveDelivery()
+        formFailures += auditFocusedCopy()
         renderCustomBars(to: outDir, suffix: suffix)
         autoreleasepool {
             let studio = CollageStudioController(); collageProbe = studio

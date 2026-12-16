@@ -29,6 +29,31 @@ func testSaveAndPasteSafety() throws {
     CaptureHistoryRing(directoryURL: dir).flushPendingWrites()
     check(!fm.fileExists(atPath: shot.path), "重启清理未登记的孤立截图")
 
+    let image = CGContext(data: nil, width: 8, height: 8, bitsPerComponent: 8, bytesPerRow: 32,
+                          space: ColorSpaces.sRGB, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!.makeImage()!
+    // 用普通文件阻止创建历史目录，避免测试依赖当前进程的文件权限。
+    let blocked = CaptureHistoryRing(directoryURL: unrelated, maxCount: 1)
+    let missing = blocked.record(cgImage: image, scaleFactor: 1)!
+    blocked.flushPendingWrites()
+    check(blocked.entries.isEmpty && blocked.menuThumbnail(for: missing) == nil, "原图写入失败应撤回历史和图标")
+    check(blocked.fileURL(for: missing) == nil, "写入失败应结束拖拽等待")
+    try fm.removeItem(at: unrelated)
+    let old = blocked.record(cgImage: image, scaleFactor: 1)!
+    blocked.flushPendingWrites()
+    let blockedIndex = unrelated.appendingPathComponent("index.json")
+    try fm.removeItem(at: blockedIndex)
+    try fm.createDirectory(at: blockedIndex, withIntermediateDirectories: false)
+    let rejected = blocked.record(cgImage: image, scaleFactor: 1)!
+    blocked.flushPendingWrites()
+    check(blocked.entries == [old] && blocked.loadCGImage(for: old) != nil, "索引写入失败不能淘汰上一张有效截图")
+    check(blocked.fileURL(for: rejected) == nil && blocked.shelfThumbnail(for: rejected) == nil, "索引失败应回收孤立文件")
+    try fm.removeItem(at: blockedIndex)
+    let next = blocked.record(cgImage: image, scaleFactor: 1)!
+    blocked.flushPendingWrites()
+    let reopened = CaptureHistoryRing(directoryURL: unrelated, maxCount: 1)
+    reopened.flushPendingWrites()
+    check(reopened.entries == [next] && blocked.fileURL(for: old) == nil, "写入恢复后应正常轮换并可重启读取")
+
     // 文件就绪前即可声明拖拽类型。释放生产者后，拖拽项仍须能兑现有效 URL。
     let dragURL = dir.appendingPathComponent("drag.png")
     let writer = try autoreleasepool {

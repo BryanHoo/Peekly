@@ -15,10 +15,11 @@ final class RecordingTrimWindowController: NSObject, NSWindowDelegate {
     enum Result {
         case copy(URL, RecordingFormat)
         case quickSave(URL, RecordingFormat)
-        case saveAs(URL, RecordingFormat)
+        case saveAs(URL, RecordingFormat, destination: URL)
         case cancel
     }
 
+    var onChooseSaveURL: ((RecordingFormat) -> URL?)?
     var onCopySnapshotFrame: ((CGImage) -> Void)?
     var onPinSnapshotFrame: ((CGImage, NSScreen?) -> Void)?
 

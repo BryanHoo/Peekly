@@ -1920,3 +1920,4 @@
 "请先退出旧版 MSnip 或 Peekly，再打开新版" = "Quit the previous version of MSnip or Peekly before opening this version.";
 "正在保存录屏…" = "Saving recording…";
 "保存录屏失败，请重新选择保存位置" = "Failed to save the recording. Choose another location.";
+"未能保存截图历史" = "Could not save the screenshot to history.";

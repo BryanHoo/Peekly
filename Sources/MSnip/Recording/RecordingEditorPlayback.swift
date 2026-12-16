@@ -312,11 +312,15 @@ extension RecordingTrimWindowController {
         mediaInfo.stringValue = parts.joined(separator: " · ")
     }
 
-    enum ExportTarget { case copy, quickSave, saveAs }
+    enum ExportTarget { case copy, quickSave, saveAs(URL) }
 
     func exportCopy() { runExport(mode: .copy) }
-    func exportSave() {
-        runExport(mode: NSEvent.modifierFlags.contains(.option) ? .saveAs : .quickSave)
+    func exportSave(chooseLocation: Bool = NSEvent.modifierFlags.contains(.option)) {
+        guard !completed, !isExporting, sourceURL != nil else { return }
+        guard chooseLocation else { runExport(mode: .quickSave); return }
+        // 先确认路径再提交裁剪、导出和回收原片，取消面板时保留整个编辑会话。
+        guard let destination = onChooseSaveURL?(plan.outputFormat), !completed else { return }
+        runExport(mode: .saveAs(destination))
     }
 
     private func runExport(mode: ExportTarget) {
@@ -369,7 +373,7 @@ extension RecordingTrimWindowController {
         switch mode {
         case .copy:      finishWith(.copy(url, format))
         case .quickSave: finishWith(.quickSave(url, format))
-        case .saveAs:    finishWith(.saveAs(url, format))
+        case .saveAs(let destination): finishWith(.saveAs(url, format, destination: destination))
         }
     }
 

@@ -181,6 +181,7 @@ extension RegionRecordingSession {
         if let gm = globalMouseMonitor { NSEvent.removeMonitor(gm); globalMouseMonitor = nil }
         let trimmer = RecordingTrimWindowController()
         let scale = max(1.0, targetScreen?.backingScaleFactor ?? 2.0)
+        trimmer.onChooseSaveURL = { [weak self] format in self?.promptSaveMedia(format: format) }
         trimmer.onCopySnapshotFrame = { [weak self] cg in
             self?.onSnapshotCopy?(cg, scale)
         }
@@ -195,7 +196,8 @@ extension RegionRecordingSession {
             switch res {
             case .copy(let u, let outFmt): self.deliverRecording(u, format: outFmt, mode: .copy)
             case .quickSave(let u, let outFmt): self.deliverRecording(u, format: outFmt, mode: .quickSave)
-            case .saveAs(let u, let outFmt): self.deliverRecording(u, format: outFmt, mode: .saveAs)
+            case .saveAs(let u, let outFmt, let destination):
+                self.deliverRecording(u, format: outFmt, mode: .saveAs, destination: destination)
             case .cancel:
                 try? FileManager.default.removeItem(at: videoURL)
                 self.finishSession(.cancelled)

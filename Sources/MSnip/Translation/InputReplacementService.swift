@@ -91,15 +91,13 @@ enum InputReplacementService {
             guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else {
                 showFailure(.focusChanged); return
             }
-            let selected = await SelectionTextGrabber.copyFromFocusedInput(selectAllFirst: false)
-            guard !Task.isCancelled, activeToken == token else { return }
-            let clipResult: Result<InputReplacementSnapshot, InputReplacementFailure>
-            if let sel = selected {
-                clipResult = InputReplacementSnapshot.makeFromClipboard(text: sel, replacesWholeInput: false)
-            } else if let all = await SelectionTextGrabber.copyFromFocusedInput(selectAllFirst: true) {
-                clipResult = InputReplacementSnapshot.makeFromClipboard(text: all, replacesWholeInput: true)
-            } else {
-                clipResult = .failure(.emptyContent)
+            let clipResult = await SelectionTextGrabber.copyFromFocusedInput {
+                let same = await Task.detached(priority: .userInitiated) {
+                    guard let current = resolveFocusedEditableElement(pid: pid).element else { return false }
+                    return CFEqual(current, element)
+                }.value
+                guard activeToken == token, NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else { return .focusChanged }
+                return same ? nil : .controlChanged
             }
             guard !Task.isCancelled, activeToken == token else { return }
             switch clipResult {
@@ -146,9 +144,7 @@ enum InputReplacementService {
         let finalText = "\(leadingWS)\(trimmedResult)\(trailingWS)"
 
         // 让校验紧贴每次模拟按键。跨进程 AX 读取期间仍可能切换应用或取消任务。
-        let failure = await SelectionTextGrabber.pasteTextLosslessly(
-            finalText, selectAllFirst: target.snapshot.replacesWholeInput
-        ) { afterSelectAll in
+        func validate(_ afterSelectAll: Bool) async -> InputReplacementFailure? {
             let failure = await Task.detached(priority: .userInitiated) {
                 verifyAXTargetUnchanged(target, afterSelectAll: afterSelectAll)
             }.value
@@ -156,6 +152,22 @@ enum InputReplacementService {
                   NSWorkspace.shared.frontmostApplication?.processIdentifier == target.pid else { return .focusChanged }
             return failure
         }
+        let viaClipboard = target.snapshot.captureKind == .clipboardFallback
+        if viaClipboard {
+            // AX 读不到内容时，仅凭焦点相同无法证明用户没有继续输入。
+            let recheck = await SelectionTextGrabber.copyFromFocusedInput(expectedSelection: target.snapshot.sourceText) {
+                await validate(false)
+            }
+            guard !Task.isCancelled, activeToken == token else { return }
+            if case .failure(let error) = recheck {
+                pending.dismiss()
+                showFailure(error)
+                return
+            }
+        }
+        let failure = await SelectionTextGrabber.pasteTextLosslessly(
+            finalText, selectAllFirst: !viaClipboard && target.snapshot.replacesWholeInput, validate: validate
+        )
         guard !Task.isCancelled, activeToken == token else { return }
         if let failure {
             pending.dismiss()

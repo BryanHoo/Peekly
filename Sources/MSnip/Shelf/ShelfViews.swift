@@ -10,8 +10,8 @@ final class ShelfCardView: NSView, NSDraggingSource {
     static let cardSize = NSSize(width: 106, height: 84)
 
     let item: ShelfCardItem
-    private let thumbnail: NSImage?
-    private let thumbCG: CGImage?
+    private var thumbnail: NSImage?
+    private var thumbCG: CGImage?
     private let titleText: String
     private let subtitleText: String
     private let symbolName: String?
@@ -48,6 +48,13 @@ final class ShelfCardView: NSView, NSDraggingSource {
 
     @available(*, unavailable) required convenience init?(coder: NSCoder) { fatalError() }
     override func resetCursorRects() { addCursorRect(bounds, cursor: .pointingHand) }
+
+    /// 视频首帧到达时只重绘当前卡片，同时更新拖拽预览，保留其它卡片的悬停与选中状态。
+    func updateThumbnail(_ image: NSImage) {
+        thumbnail = image
+        thumbCG = image.cgImage(forProposedRect: nil, context: nil, hints: nil)
+        needsDisplay = true
+    }
 
     func clearHover() { overlayView.setHover(active: false, btnTag: nil); toolTip = nil }
 

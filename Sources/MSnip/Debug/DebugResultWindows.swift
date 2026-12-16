@@ -1,5 +1,6 @@
 #if DEBUG
 import AppKit
+import Carbon
 import MSnipCore
 
 @MainActor
@@ -67,6 +68,72 @@ extension DebugSettingsSnapshot {
         return failures
     }
 
+    /// 用隔离剪贴板和模拟编辑器验证按键、选区与恢复，不向前台应用发送按键。
+    static func auditFocusedCopy() -> [String] {
+        var problems: [String] = [], done = false
+        Task { @MainActor in
+            let board = NSPasteboard.withUniqueName()
+            defer { board.releaseGlobally(); done = true }
+            board.clearContents()
+            board.setString("original", forType: .string)
+            var selected = false
+            let all = await SelectionTextGrabber.copyFromFocusedInput(board: board, sendKey: { key in
+                if key == kVK_ANSI_A { selected = true }
+                if key == kVK_ANSI_C && selected { board.clearContents(); board.setString("full", forType: .string) }
+            }) { nil }
+            let full = try? all.get()
+            if full?.replacesWholeInput != true || full?.sourceText != "full" {
+                problems.append("Missing full input fallback")
+            }
+            let changed = await SelectionTextGrabber.copyFromFocusedInput(board: board, sendKey: { key in
+                if key == kVK_ANSI_A { problems.append("Reselected modified input") }
+                board.clearContents()
+                board.setString("edited", forType: .string)
+            }, expectedSelection: "full") { nil }
+            guard case .failure(.selectionChanged) = changed else { problems.append("Modified input accepted"); return }
+            let moved = await SelectionTextGrabber.copyFromFocusedInput(board: board, sendKey: { _ in
+                problems.append("Sent key after focus moved")
+            }) { .controlChanged }
+            guard case .failure(.controlChanged) = moved else { problems.append("Lost focus failure"); return }
+            let late = await SelectionTextGrabber.copyFromFocusedInput(board: board, sendKey: { key in
+                if key == kVK_ANSI_A { problems.append("Selected all on late copy") }
+                Task { @MainActor in
+                    try? await Task.sleep(nanoseconds: 600_000_000)
+                    board.clearContents()
+                    board.setString("selected", forType: .string)
+                }
+            }) { nil }
+            let part = try? late.get()
+            if part?.replacesWholeInput != false || part?.sourceText != "selected" {
+                problems.append("Lost delayed selection")
+            }
+            if board.string(forType: .string) != "original" { problems.append("Focused copy lost clipboard") }
+        }
+        let deadline = Date().addingTimeInterval(6)
+        while !done && Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
+        return done ? problems : ["Focused copy timed out"]
+    }
+
+    static func auditMediaThumbnail(_ sample: CGImage) -> [String] {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).png")
+        defer { try? FileManager.default.removeItem(at: url) }
+        func load(_ data: Data) throws -> NSImage? {
+            try data.write(to: url, options: .atomic)
+            var done = false, result: NSImage?
+            MediaThumbnailLoader.loadThumbnail(for: url, use: .shelfCard) { result = $0; done = true }
+            let deadline = Date().addingTimeInterval(2)
+            while !done && Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
+            guard done else { throw CocoaError(.fileReadUnknown) }
+            return result
+        }
+        guard let png = ClipboardImagePromise.encodePNG(cgImage: sample, scaleFactor: 1) else { return ["Missing thumbnail fixture"] }
+        do {
+            guard try load(png) != nil, try load(Data([0])) == nil else { return ["Replaced file kept old thumbnail"] }
+            guard try load(png) != nil else { return ["Repaired file blocked by thumbnail cooldown"] }
+        } catch { return ["Thumbnail fixture failed: \(error)"] }
+        return []
+    }
+
     static func auditEditing(_ editor: RecordingTrimWindowController) -> [String] {
         var failures: [String] = []
         func check() {
@@ -98,6 +165,16 @@ extension DebugSettingsSnapshot {
             editor.cropDraftRect = CGRect(x: 0, y: 0, width: 0.5, height: 0.5)
             editor.syncMediaInfo()
             let draft = editor.mediaInfo.stringValue
+            let before = editor.plan, undo = editor.history.canUndo
+            var requested: RecordingFormat?
+            editor.sourceURL = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            editor.onChooseSaveURL = { requested = $0; return nil }
+            editor.exportSave(chooseLocation: true)
+            editor.sourceURL = nil
+            if requested != before.outputFormat || editor.completed || editor.isExporting || !editor.isEditingCrop ||
+                editor.plan != before || editor.history.canUndo != undo || editor.mediaInfo.stringValue != draft {
+                failures.append("Trim: cancelling Save As discarded the edit session")
+            }
             editor.handleReturnKey()
             if editor.isEditingCrop || !editor.plan.hasCrop || draft != editor.mediaInfo.stringValue {
                 failures.append("Trim: confirming crop changed the preview dimensions")

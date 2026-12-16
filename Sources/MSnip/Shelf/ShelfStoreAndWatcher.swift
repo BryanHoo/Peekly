@@ -147,6 +147,7 @@ extension ShelfPanelController {
 
     func buildCardView(for item: ShelfCardItem, timeFormatter: DateFormatter) -> ShelfCardView {
         let thumb: NSImage?, title: String, sub: String, sym: String?, snippet: String?, canOCR: Bool, isFileNonImage: Bool
+        var videoURL: URL?
         switch item {
         case .history(let e):
             thumb = historyRing.shelfThumbnail(for: e)
@@ -159,14 +160,10 @@ extension ShelfPanelController {
                 let isVid = ["mp4", "mov", "m4v"].contains(ext)
                 if isImg {
                     thumb = ShelfStore.loadCardThumbnail(fileURL: u)
-                } else if isVid {
-                    thumb = MediaThumbnailLoader.cachedShelfThumbnail(for: u)
-                    if thumb == nil {
-                        MediaThumbnailLoader.loadThumbnail(for: u, use: .shelfCard) { [weak self] img in
-                            if img != nil { self?.refreshIfVisible() }
-                        }
-                    }
-                } else { thumb = nil }
+                } else {
+                    thumb = nil
+                    if isVid { videoURL = u }
+                }
                 title = c.title; sub = ext.isEmpty ? L("文件") : ext.uppercased()
                 sym = isImg ? "photo" : (isVid ? "film" : "doc.fill")
                 snippet = nil; canOCR = isImg; isFileNonImage = !isImg
@@ -176,6 +173,11 @@ extension ShelfPanelController {
             }
         }
         let card = ShelfCardView(item: item, thumbnail: thumb, title: title, subtitle: sub, symbol: sym, textSnippet: snippet, canOCR: canOCR, isFileNonImage: isFileNonImage)
+        if let videoURL {
+            MediaThumbnailLoader.loadThumbnail(for: videoURL, use: .shelfCard) { [weak card] image in
+                if let image { card?.updateThumbnail(image) }
+            }
+        }
         card.onCopy = { [weak self] it in self?.handleCopy(it) }
         card.onEdit = { [weak self] it in self?.handleEdit(it) }
         card.onPin = { [weak self] it in self?.handlePin(it) }

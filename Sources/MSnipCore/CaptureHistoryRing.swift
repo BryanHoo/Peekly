@@ -2,7 +2,6 @@ import AppKit
 import CoreGraphics
 import Foundation
 import ImageIO
-import UniformTypeIdentifiers
 
 /// 单条最近截图历史元数据（原图按需从磁盘缓存读取，闲置时零原图内存常驻）
 public struct CaptureHistoryEntry: Codable, Equatable, Identifiable, Sendable {
@@ -128,6 +127,7 @@ public final class CaptureHistoryRing: @unchecked Sendable {
     }
     public let directoryURL: URL
     private let indexURL: URL
+    private let onWriteFailure: (@MainActor @Sendable () -> Void)?
 
     private let stateLock = NSLock()
     private var _entries: [CaptureHistoryEntry] = []
@@ -140,14 +140,16 @@ public final class CaptureHistoryRing: @unchecked Sendable {
 
     public var entries: [CaptureHistoryEntry] {
         stateLock.lock(); defer { stateLock.unlock() }
-        return _entries
+        return Array(_entries.prefix(_maxCount))
     }
 
     public var originalEntries: [CaptureHistoryEntry] {
         entries.filter { !$0.isCollage }
     }
 
-    public init(directoryURL: URL? = nil, maxCount: Int = CaptureHistoryLimitPolicy.defaultLimit) {
+    public init(directoryURL: URL? = nil, maxCount: Int = CaptureHistoryLimitPolicy.defaultLimit,
+                onWriteFailure: (@MainActor @Sendable () -> Void)? = nil) {
+        self.onWriteFailure = onWriteFailure
         self._maxCount = CaptureHistoryLimitPolicy.clamped(maxCount)
         let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first ?? FileManager.default.temporaryDirectory
         self.directoryURL = directoryURL ?? base.appendingPathComponent("top.xy.msnip/History", isDirectory: true)
@@ -164,32 +166,47 @@ public final class CaptureHistoryRing: @unchecked Sendable {
             clearAll()
             return
         }
-        var evictedList: [CaptureHistoryEntry] = []
-        let snapshotEntries: [CaptureHistoryEntry]
-        stateLock.lock()
-        _maxCount = clamped
-        while _entries.count > _maxCount {
-            let evicted = _entries.removeLast()
-            evictedList.append(evicted)
-            inFlightImages.removeValue(forKey: evicted.id)
-            inFlightThumbs.removeValue(forKey: evicted.id)
-            thumbCache.removeValue(forKey: evicted.id)
-            menuIconCache.removeValue(forKey: evicted.id)
+        stateLock.withLock {
+            _maxCount = clamped
+            let evicted = trimCommittedLocked()
+            if !evicted.isEmpty { enqueueRemoval(evicted) }
         }
-        snapshotEntries = _entries
-        stateLock.unlock()
+    }
 
-        guard !evictedList.isEmpty else { return }
-        let dirURL = directoryURL, idxURL = indexURL
-        Self.ioQueue.async {
-            let fm = FileManager.default
-            for evicted in evictedList {
-                try? fm.removeItem(at: dirURL.appendingPathComponent(evicted.fileName))
-                try? fm.removeItem(at: dirURL.appendingPathComponent(evicted.thumbFileName))
-            }
-            if let data = try? JSONEncoder().encode(snapshotEntries) {
-                try? data.write(to: idxURL, options: .atomic)
-            }
+    /// 待写入项可以立即展示，但只有原图和索引都提交后才占用持久化名额。
+    private func trimCommittedLocked() -> [CaptureHistoryEntry] {
+        let committed = _entries.filter { inFlightImages[$0.id] == nil }
+        let evicted = Array(committed.dropFirst(_maxCount))
+        for entry in evicted { discardLocked(entry.id) }
+        return evicted
+    }
+
+    private func discardLocked(_ id: UUID) {
+        _entries.removeAll { $0.id == id }
+        inFlightImages[id] = nil
+        inFlightThumbs[id] = nil
+        thumbCache[id] = nil
+        menuIconCache[id] = nil
+    }
+
+    private func removeFiles(_ entry: CaptureHistoryEntry) {
+        Self.removeRegularFile(directoryURL.appendingPathComponent(entry.fileName))
+        Self.removeRegularFile(directoryURL.appendingPathComponent(entry.thumbFileName))
+    }
+
+    private func writeIndex(including id: UUID? = nil) throws {
+        // 串行队列执行时再取快照，避免把之前失败或被清空的条目写回索引。
+        let snapshot = stateLock.withLock {
+            _entries.filter { $0.id == id || inFlightImages[$0.id] == nil }.prefix(_maxCount)
+        }
+        try JSONEncoder().encode(Array(snapshot)).write(to: indexURL, options: .atomic)
+    }
+
+    private func enqueueRemoval(_ removed: [CaptureHistoryEntry]) {
+        Self.ioQueue.async { [self] in
+            removed.forEach(removeFiles)
+            do { try writeIndex() }
+            catch { MSnipLog.error(.app, "History index update failed", error: error) }
         }
     }
 
@@ -230,9 +247,6 @@ public final class CaptureHistoryRing: @unchecked Sendable {
 
         let thumbCG = Self.makeThumbnailCGImage(from: cgImage)
         let menuNS = thumbCG.flatMap { Self.makeMenuNSImage(from: $0) }
-        var evictedList: [CaptureHistoryEntry] = []
-        let snapshotEntries: [CaptureHistoryEntry]
-
         stateLock.lock()
         guard _maxCount > 0 else { stateLock.unlock(); return nil }
         let file = DragFile(url: directoryURL.appendingPathComponent(entry.fileName))
@@ -240,47 +254,36 @@ public final class CaptureHistoryRing: @unchecked Sendable {
         if let thumbCG { inFlightThumbs[id] = thumbCG }
         if let menuNS { menuIconCache[id] = menuNS }
         _entries.insert(entry, at: 0)
-        while _entries.count > _maxCount {
-            let evicted = _entries.removeLast()
-            evictedList.append(evicted)
-            inFlightImages.removeValue(forKey: evicted.id)
-            inFlightThumbs.removeValue(forKey: evicted.id)
-            thumbCache.removeValue(forKey: evicted.id)
-            menuIconCache.removeValue(forKey: evicted.id)
+        // 入队和插入同步排序，避免清空、删除或后续截图抢先写盘。
+        Self.ioQueue.async { [self] in
+            defer { file.finishWriting() }
+            guard stateLock.withLock({ inFlightImages[id] != nil }) else { return }
+            do {
+                try FileManager.default.createDirectory(at: directoryURL, withIntermediateDirectories: true)
+                try Self.writePNG(cgImage: cgImage, scaleFactor: normScale, to: directoryURL.appendingPathComponent(entry.fileName))
+                try writeIndex(including: id)
+                // 缩略图可从原图重建，失败时仍保留截图。
+                if let thumbCG {
+                    try? Self.writePNG(cgImage: thumbCG, scaleFactor: 2, to: directoryURL.appendingPathComponent(entry.thumbFileName))
+                }
+                let evicted = stateLock.withLock {
+                    inFlightImages[id] = nil
+                    inFlightThumbs[id] = nil
+                    return trimCommittedLocked()
+                }
+                evicted.forEach(removeFiles)
+            } catch {
+                removeFiles(entry)
+                MSnipLog.error(.app, "History write failed", error: error)
+                let active = stateLock.withLock {
+                    guard inFlightImages[id] != nil else { return false }
+                    discardLocked(id)
+                    return true
+                }
+                if active, let onWriteFailure { Task { @MainActor in onWriteFailure() } }
+            }
         }
-        snapshotEntries = _entries
         stateLock.unlock()
-
-        let dirURL = directoryURL, idxURL = indexURL
-        Self.ioQueue.async { [weak self] in
-            let fm = FileManager.default
-            for evicted in evictedList {
-                try? fm.removeItem(at: dirURL.appendingPathComponent(evicted.fileName))
-                try? fm.removeItem(at: dirURL.appendingPathComponent(evicted.thumbFileName))
-            }
-            let shouldWrite: Bool = {
-                guard let self else { return true }
-                self.stateLock.lock(); defer { self.stateLock.unlock() }
-                return self.inFlightImages[id] != nil
-            }()
-            if shouldWrite {
-                try? fm.createDirectory(at: dirURL, withIntermediateDirectories: true)
-                Self.writePNG(cgImage: cgImage, scaleFactor: normScale, to: dirURL.appendingPathComponent(entry.fileName))
-            }
-            file.finishWriting()
-            if shouldWrite, let thumbCG {
-                Self.writePNG(cgImage: thumbCG, scaleFactor: 2.0, to: dirURL.appendingPathComponent(entry.thumbFileName))
-            }
-            if let data = try? JSONEncoder().encode(snapshotEntries) {
-                try? data.write(to: idxURL, options: .atomic)
-            }
-            if let self {
-                self.stateLock.lock()
-                self.inFlightImages.removeValue(forKey: id)
-                self.inFlightThumbs.removeValue(forKey: id)
-                self.stateLock.unlock()
-            }
-        }
         return entry
     }
 
@@ -387,26 +390,16 @@ public final class CaptureHistoryRing: @unchecked Sendable {
         // 缩略图解码期间可能已清空历史，不能在清理任务之后重新写回。
         Self.ioQueue.async { [weak self] in
             guard self?.entries.contains(where: { $0.id == entry.id }) == true else { return }
-            Self.writePNG(cgImage: bakedCG, scaleFactor: 2.0, to: thumbURL)
+            try? Self.writePNG(cgImage: bakedCG, scaleFactor: 2.0, to: thumbURL)
         }
         return bakedCG
     }
 
     public func remove(id: UUID) {
-        stateLock.lock()
-        guard let idx = _entries.firstIndex(where: { $0.id == id }) else { stateLock.unlock(); return }
-        let removed = _entries.remove(at: idx)
-        let snapshot = _entries
-        inFlightImages.removeValue(forKey: id); inFlightThumbs.removeValue(forKey: id)
-        thumbCache.removeValue(forKey: id); menuIconCache.removeValue(forKey: id)
-        stateLock.unlock()
-
-        let dirURL = directoryURL, idxURL = indexURL
-        Self.ioQueue.async {
-            let fm = FileManager.default
-            try? fm.removeItem(at: dirURL.appendingPathComponent(removed.fileName))
-            try? fm.removeItem(at: dirURL.appendingPathComponent(removed.thumbFileName))
-            if let data = try? JSONEncoder().encode(snapshot) { try? data.write(to: idxURL, options: .atomic) }
+        stateLock.withLock {
+            guard let entry = _entries.first(where: { $0.id == id }) else { return }
+            discardLocked(id)
+            enqueueRemoval([entry])
         }
     }
 
@@ -482,13 +475,11 @@ public final class CaptureHistoryRing: @unchecked Sendable {
         return ctx.makeImage()
     }
 
-    private static func writePNG(cgImage: CGImage, scaleFactor: CGFloat, to url: URL) {
-        let data = NSMutableData()
-        guard let dest = CGImageDestinationCreateWithData(data, UTType.png.identifier as CFString, 1, nil) else { return }
-        let dpi = 72.0 * max(1.0, Double(scaleFactor))
-        let props: [CFString: Any] = [kCGImagePropertyDPIWidth: dpi, kCGImagePropertyDPIHeight: dpi]
-        CGImageDestinationAddImage(dest, cgImage, props as CFDictionary)
-        if CGImageDestinationFinalize(dest) { try? (data as Data).write(to: url, options: .atomic) }
+    private static func writePNG(cgImage: CGImage, scaleFactor: CGFloat, to url: URL) throws {
+        guard let data = ClipboardImagePromise.encodePNG(cgImage: cgImage, scaleFactor: scaleFactor) else {
+            throw CocoaError(.fileWriteUnknown)
+        }
+        try data.write(to: url, options: .atomic)
     }
 
     private func loadIndex() {

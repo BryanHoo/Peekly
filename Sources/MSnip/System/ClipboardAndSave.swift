@@ -302,51 +302,74 @@ enum MediaThumbnailLoader {
     private static let maxFailed = 32
     private static let retryCooldown: TimeInterval = 30.0
 
-    private static var cache: [String: NSImage] = [:]
-    private static var cacheOrder: [String] = []
-    private static var failedAt: [String: TimeInterval] = [:]
-    private static var inFlight: [String: [@MainActor (NSImage?) -> Void]] = [:]
+    /// 原地修改看时间和大小，原子替换还要区分同名同大小的新文件。
+    private struct FileVersion: Hashable, Sendable {
+        let path: String
+        let modified: Date
+        let size: UInt64
+        let fileNumber: UInt64
 
-    /// 只有暂存架卡片的缩略图进缓存
-    static func cachedShelfThumbnail(for url: URL) -> NSImage? {
-        cache[url.standardizedFileURL.path]
+        init?(_ url: URL) {
+            path = url.path
+            guard let attrs = try? FileManager.default.attributesOfItem(atPath: path),
+                  let date = attrs[.modificationDate] as? Date,
+                  let bytes = attrs[.size] as? NSNumber,
+                  let number = attrs[.systemFileNumber] as? NSNumber else { return nil }
+            modified = date
+            size = bytes.uint64Value
+            fileNumber = number.uint64Value
+        }
     }
+
+    private struct Request: Hashable {
+        let version: FileVersion
+        let maxPixel: Int
+    }
+
+    private static var cache: [FileVersion: NSImage] = [:]
+    private static var cacheOrder: [FileVersion] = []
+    private static var failedAt: [FileVersion: TimeInterval] = [:]
+    private static var inFlight: [Request: [@MainActor (NSImage?) -> Void]] = [:]
 
     static func loadThumbnail(
         for url: URL,
         use: Use,
         completion: @escaping @MainActor (NSImage?) -> Void
     ) {
-        let path = url.standardizedFileURL.path
-        if use == .shelfCard, let hit = cache[path] { completion(hit); return }
-        let now = ProcessInfo.processInfo.systemUptime
-        if let failTime = failedAt[path], now - failTime < retryCooldown {
-            completion(nil); return
-        }
-        let flightKey = "\(path)#\(use.maxPixel)"
-        if inFlight[flightKey] != nil {
-            inFlight[flightKey]?.append(completion)
-            return
-        }
-        inFlight[flightKey] = [completion]
-        let fileURL = url.standardizedFileURL
-        Task.detached(priority: .utility) {
-            let detached = await extractFirstFrame(url: fileURL, maxPixelSize: use.maxPixel).map { ImageTransform.detachedCopy($0) }
-            await MainActor.run {
-                let img = detached.map { NSImage(cgImage: $0, size: NSSize(width: CGFloat($0.width) * 0.5, height: CGFloat($0.height) * 0.5)) }
-                if let img {
-                    failedAt.removeValue(forKey: path)
-                    if use == .shelfCard { store(img, forKey: path) }
-                } else {
-                    recordFailure(forKey: path)
-                }
-                let callbacks = inFlight.removeValue(forKey: flightKey) ?? []
-                callbacks.forEach { $0(img) }
+        Task {
+            // 暂存架可能引用网络卷，查询版本也放在后台。
+            let fileURL = url.standardizedFileURL
+            let version = await Task.detached(priority: .utility) { FileVersion(fileURL) }.value
+            guard let version else { completion(nil); return }
+            if use == .shelfCard, let hit = cache[version] { completion(hit); return }
+            if let failTime = failedAt[version], ProcessInfo.processInfo.systemUptime - failTime < retryCooldown {
+                completion(nil); return
             }
+            let request = Request(version: version, maxPixel: use.maxPixel)
+            if inFlight[request] != nil {
+                inFlight[request]?.append(completion)
+                return
+            }
+            inFlight[request] = [completion]
+            let (frame, current) = await Task.detached(priority: .utility) {
+                let frame = await extractFirstFrame(url: fileURL, maxPixelSize: request.maxPixel)
+                return (frame.map { ImageTransform.detachedCopy($0) }, FileVersion(fileURL))
+            }.value
+            let callbacks = inFlight.removeValue(forKey: request) ?? []
+            // 解码期间文件可能已被替换，旧任务不能污染新文件的缓存或失败冷却。
+            guard current == version else { callbacks.forEach { $0(nil) }; return }
+            let img = frame.map { NSImage(cgImage: $0, size: NSSize(width: CGFloat($0.width) * 0.5, height: CGFloat($0.height) * 0.5)) }
+            if let img {
+                failedAt.removeValue(forKey: version)
+                if use == .shelfCard { store(img, forKey: version) }
+            } else {
+                recordFailure(forKey: version)
+            }
+            callbacks.forEach { $0(img) }
         }
     }
 
-    private static func store(_ img: NSImage, forKey key: String) {
+    private static func store(_ img: NSImage, forKey key: FileVersion) {
         cache[key] = img
         cacheOrder.removeAll { $0 == key }
         cacheOrder.append(key)
@@ -356,7 +379,7 @@ enum MediaThumbnailLoader {
         }
     }
 
-    private static func recordFailure(forKey key: String) {
+    private static func recordFailure(forKey key: FileVersion) {
         failedAt[key] = ProcessInfo.processInfo.systemUptime
         if failedAt.count > maxFailed, let oldest = failedAt.min(by: { $0.value < $1.value })?.key {
             failedAt.removeValue(forKey: oldest)
