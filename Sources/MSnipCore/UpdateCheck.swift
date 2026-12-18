@@ -314,4 +314,9 @@ public enum UpdateCheck {
         guard let current, let installed = AppVersion(current) else { return false }
         return release.version > installed
     }
+
+    /// 忽略只影响启动弹窗，菜单和设置仍允许手动安装。沿用版本比较规则，v1.2 与 1.2.0 视为同一版。
+    public static func shouldPrompt(_ release: ReleaseInfo, ignoring ignoredVersion: String?) -> Bool {
+        release.version != ignoredVersion.flatMap(AppVersion.init)
+    }
 }

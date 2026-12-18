@@ -4,7 +4,7 @@ import Foundation
 import MSnipCore
 
 /// 检查更新与应用内一键更新：
-/// - 仅在打开设置面板、点击设置窗左上角版本号，或展开状态栏菜单且距上次检查超过 10 分钟时向 GitHub 查询最新正式版，平时常驻待机不联网；
+/// - 启动、打开设置面板、点击设置窗左上角版本号，或展开状态栏菜单且距上次检查超过 10 分钟时向 GitHub 查询最新正式版，平时常驻待机不联网；
 /// - 点击更新前若缓存已超出 30 秒，会先轻量核对一次 `releases/latest`，确保连续发版后直接下载并安装最新版本；
 /// - 安装路径可写时，直接在应用内下载当前芯片安装包，完成 SHA-256 / 签名 / 架构校验后原子替换并重启，免去手动下载与 `xattr`。
 @MainActor
@@ -23,6 +23,7 @@ final class UpdateChecker {
     let currentVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
     private let defaults = UserDefaults.standard
     private var isChecking = false
+    private var handledUpdateManually = false
     private var isResolvingBeforeInstall = false
     private var lastAttemptAt: Date?
     private var downloadSessionToken: UInt64 = 0
@@ -31,6 +32,7 @@ final class UpdateChecker {
     private var pendingCompletions: [(Outcome) -> Void] = []
 
     private enum Key {
+        static let ignoredVersion = "MSnipUpdateIgnoredVersion"
         static let latestVersion = "MSnipUpdateLatestVersion"
         static let latestPage = "MSnipUpdateLatestPage"
         static let latestAssetName = "MSnipUpdateLatestAssetName"
@@ -48,9 +50,43 @@ final class UpdateChecker {
         return ts > 0 ? Date(timeIntervalSince1970: ts) : nil
     }
 
-    func start() {
-        guard currentVersion != nil else { return }
+    func start(isBusy: @escaping () -> Bool) {
+        guard let currentVersion else { return }
         restoreLastResult()
+        // 缓存只用于恢复菜单。每次启动仅在 GitHub 确认仍有新版后提醒，避免离线时提示已撤回的版本。
+        check(userInitiated: false) { [weak self] outcome in
+            guard let self, case .available(let release) = outcome,
+                  UpdateCheck.shouldPrompt(release, ignoring: self.defaults.string(forKey: Key.ignoredVersion)) else { return }
+            Task { @MainActor in
+                // 截图、录屏和其他模态窗口结束后再提示，避免抢焦点或把弹窗录进去。
+                while isBusy() || NSApp.modalWindow != nil {
+                    do { try await Task.sleep(for: .seconds(1)) } catch { return }
+                }
+                guard !self.handledUpdateManually, self.available?.version == release.version else { return }
+                self.promptForUpdate(release, installed: currentVersion)
+            }
+        }
+    }
+
+    private func promptForUpdate(_ release: ReleaseInfo, installed: String) {
+        let alert = NSAlert()
+        alert.messageText = L("Peekly %@ 已发布", release.version.description)
+        let canInstall = canInstallInPlace(for: release)
+        let action = canInstall ? L("自动下载校验并重启更新到 %@", release.version.description) : L("打开发布页下载新版本")
+        alert.informativeText = [L("当前版本 %@", installed), release.releaseNotes, action]
+            .compactMap { $0 }.joined(separator: "\n\n")
+        alert.addButton(withTitle: canInstall ? L("立即更新") : L("查看更新"))
+        alert.addButton(withTitle: L("稍后提醒")).keyEquivalent = "\u{1b}"
+        alert.addButton(withTitle: L("忽略此版本"))
+        NSApp.activate()
+        switch alert.runModal() {
+        case .alertFirstButtonReturn:
+            performUpdate()
+        case .alertThirdButtonReturn:
+            defaults.set(release.version.description, forKey: Key.ignoredVersion)
+        default:
+            break
+        }
     }
 
     /// 打开设置面板时静默检查一次；无弹窗打扰，发现新版本后直接点亮设置窗左上角版本胶囊与菜单入口
@@ -81,6 +117,8 @@ final class UpdateChecker {
     }
 
     func check(userInitiated: Bool, completion: ((Outcome) -> Void)? = nil) {
+        // 手动检查可能与启动请求合并，此时只展示手动检查结果。
+        if userInitiated { handledUpdateManually = true }
         if let completion { pendingCompletions.append(completion) }
         guard !isChecking else { return }
         guard let currentVersion else { finish(.failed); return }
@@ -129,6 +167,7 @@ final class UpdateChecker {
 
     /// 统一更新入口：点击更新前若缓存超过新鲜期先核对一次 `releases/latest` 防止安装过时包；安装路径可写时原子替换，受限路径回退发布页
     func performUpdate() {
+        handledUpdateManually = true
         if isInstalling {
             if !ToastHUD.isShowingProgress, let release = available {
                 if isDownloadingPhase {

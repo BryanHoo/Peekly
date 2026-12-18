@@ -211,7 +211,11 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMe
                 notes: self.updateChecker.available?.releaseNotes
             )
         }
-        updateChecker.start()
+        updateChecker.start { [weak self] in
+            guard let self else { return false }
+            return self.pendingLaunchSettingsWork != nil || self.isCapturing || self.activeSession != nil
+                || self.activeLongShot != nil || self.activeRecording != nil
+        }
     }
 
     /// 手动检查更新（点击设置窗左上角版本胶囊）：立即查询一次并用通知给出结果

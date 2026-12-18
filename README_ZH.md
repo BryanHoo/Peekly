@@ -234,7 +234,7 @@ bash scripts/install.sh --rebuild
 
 前往 [GitHub Releases](https://github.com/BryanHoo/Peekly/releases) 下载适用于 Apple 芯片（M1 及以上）的 `Peekly-v*-macOS-arm64.zip`。
 
-安装包已使用 Developer ID 签名并通过 Apple 公证，解压后拖入「应用程序」即可打开。后续可在应用内一键下载、校验签名并自动重启升级。
+安装包已使用 Developer ID 签名并通过 Apple 公证，解压后拖入「应用程序」即可打开。后续可在应用内一键下载、校验签名并自动重启升级。启动时发现新版本会弹窗提醒。选择「稍后提醒」会在下次启动时再次提示，选择「忽略此版本」后仍可从菜单或设置手动更新，下一版发布时恢复提醒。
 
 > [!IMPORTANT]
 > 官方安装包通过 GitHub Releases 发布。Peekly 对个人免费，如在别处付费购买请申请退款。
@@ -264,7 +264,7 @@ bash scripts/install.sh --rebuild
 <details>
 <summary><strong>会联网、上传截图或收集数据吗？</strong></summary>
 
-无账号、无埋点，截图默认不出本机。仅在三种情况下联网：① 主动使用你配置的在线翻译（含内置免 Key Google 翻译）、OCR 或公式接口；② 打开公式窗口时从 jsDelivr 加载固定版本、带完整性校验的 KaTeX 脚本（不上传公式，离线回退 MathML）；③ 打开设置或展开菜单栏超过 10 分钟冷却时向 GitHub 查询一次最新版本号（复用 ETag，待机零轮询）。本机 `~/Library/Logs/Peekly` 日志（约 1 MB 以内，不含截图/文本/密钥）仅在你点击「复制诊断信息」时才会导出。
+无账号、无埋点，截图默认不出本机。仅在三种情况下联网：① 主动使用你配置的在线翻译（含内置免 Key Google 翻译）、OCR 或公式接口；② 打开公式窗口时从 jsDelivr 加载固定版本、带完整性校验的 KaTeX 脚本（不上传公式，离线回退 MathML）；③ 启动、打开设置或展开菜单栏（菜单检查间隔至少 10 分钟）时向 GitHub 查询最新正式版（复用 ETag，待机零轮询）。本机 `~/Library/Logs/Peekly` 日志（约 1 MB 以内，不含截图/文本/密钥）仅在你点击「复制诊断信息」时才会导出。
 
 </details>
 

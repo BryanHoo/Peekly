@@ -1593,6 +1593,10 @@
 "当前版本 %@" = "You have version %@";
 "查看更新 ›" = "View Update ›";
 "立即更新 ›" = "Update Now ›";
+"立即更新" = "Update Now";
+"查看更新" = "View Update";
+"稍后提醒" = "Remind Me Later";
+"忽略此版本" = "Skip This Version";
 "正在检查更新…" = "Checking for updates…";
 "✓ 已是最新版本（%@）" = "✓ You're up to date (%@)";
 "检查更新失败，请检查网络后重试" = "Couldn't check for updates. Check your connection and try again";

@@ -233,7 +233,7 @@ Built exclusively on Apple's built-in frameworks (AppKit, ScreenCaptureKit, Visi
 
 Download `Peekly-v*-macOS-arm64.zip` for Apple silicon (M1 and later) from [GitHub Releases](https://github.com/BryanHoo/Peekly/releases).
 
-Unzip the Developer ID-signed and Apple-notarized package, then drag **Peekly.app** into Applications. Future updates install in-app with one click (SHA-256 and signature verified).
+Unzip the Developer ID-signed and Apple-notarized package, then drag **Peekly.app** into Applications. Future updates install in-app with one click (SHA-256 and signature verified). When prompted at launch, choose **Remind Me Later** to see the prompt next launch or **Skip This Version** to wait for the next release. You can still update from the menu bar or Settings.
 
 > [!IMPORTANT]
 > Official builds are distributed through GitHub Releases. Peekly is free for personal use.
@@ -263,7 +263,7 @@ When switching from an older ad-hoc build to the Developer ID-signed release, gr
 <details>
 <summary><strong>Does it go online, upload screenshots, or collect data?</strong></summary>
 
-No accounts, no analytics, and captures stay on your Mac. Network requests only happen in three cases: (1) when you actively invoke a configured cloud/LLM translation, OCR, or math endpoint (including built-in keyless Google Translate); (2) loading a pinned, integrity-checked KaTeX script from jsDelivr in the math window (nothing uploaded; falls back to offline MathML); (3) checking GitHub once for the latest version when you open Settings or expand the menu bar after a 10-minute cooldown (ETag reuse, zero idle polling). Local logs in `~/Library/Logs/Peekly` (~1 MB max, no screenshots/text/keys) never leave your Mac unless you click Copy Diagnostics.
+No accounts, no analytics, and captures stay on your Mac. Network requests only happen in three cases: (1) when you actively invoke a configured cloud/LLM translation, OCR, or math endpoint (including built-in keyless Google Translate); (2) loading a pinned, integrity-checked KaTeX script from jsDelivr in the math window (nothing uploaded; falls back to offline MathML); (3) checking GitHub for the latest stable release at launch, when opening Settings, or when opening the menu bar menu after a 10-minute cooldown (ETag reuse, zero idle polling). Local logs in `~/Library/Logs/Peekly` (~1 MB max, no screenshots/text/keys) never leave your Mac unless you click Copy Diagnostics.
 
 </details>
 

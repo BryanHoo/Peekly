@@ -38,6 +38,10 @@ func testUpdateCheck() {
     check(!UpdateCheck.isNewer(release, than: "1.3.0") && !UpdateCheck.isNewer(release, than: nil) && !UpdateCheck.isNewer(release, than: "dev"),
           "已是更新版本或开发构建时不应提醒")
 
+    check(UpdateCheck.shouldPrompt(release, ignoring: nil), "未忽略或选择稍后提醒时，下次启动仍应提示")
+    check(!UpdateCheck.shouldPrompt(release, ignoring: "v1.2"), "忽略后同一版本不再弹窗")
+    check(UpdateCheck.shouldPrompt(release, ignoring: "1.1.9"), "发布下一版本后恢复提醒")
+
     // 4) 检查间隔：默认 24 小时、菜单展开 10 分钟冷却、点击更新前 30 秒新鲜期；从没查过或时间回拨时立即重查
     let now = Date()
     check(UpdateCheck.menuRefreshInterval == 10 * 60, "菜单展开刷新冷却间隔应为 10 分钟")
