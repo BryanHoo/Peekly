@@ -34,7 +34,7 @@
 
 适用于运行 macOS 14 或更新版本的 Apple 芯片 Mac。下载 ZIP 后解压，将 **Peekly.app** 拖入「应用程序」。[下载最新版](https://github.com/BryanHoo/Peekly/releases/latest) · [更新日志](CHANGELOG.md)
 
-Peekly 0.2.0 支持独立设置窗口和控件自动识别、恢复最近关闭的贴图、单独设置原地替换目标语言，以及在顶部暂存架按空格预览图片。[发布说明](docs/releases/v0.2.0.md)
+Peekly 0.2.1 会在启动时提醒你有新的正式版可用。[发布说明](docs/releases/v0.2.1.md)
 
 从源码安装时，先安装 Xcode 命令行工具（`xcode-select --install`），再运行以下命令。
 

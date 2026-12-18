@@ -1,5 +1,11 @@
 # 更新日志
 
+## [0.2.1](https://github.com/BryanHoo/Peekly/releases/tag/v0.2.1) · 2026-12-18
+
+- 启动时发现新的正式版会提示更新。可以选择稍后提醒或忽略当前版本，也可以从菜单栏或设置手动更新。
+
+[完整发布说明](docs/releases/v0.2.1.md)
+
 ## [0.2.0](https://github.com/BryanHoo/Peekly/releases/tag/v0.2.0) · 2026-12-18
 
 - 截图时可分别设置窗口和控件的自动识别。
