@@ -224,7 +224,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMe
             case .available(let release):
                 let actionTitle = self.updateChecker.canInstallInPlace(for: release) ? L("立即更新 ›") : L("查看更新 ›")
                 ToastHUD.show(message: L("Peekly %@ 已发布", release.version.description), subtitle: L("当前版本 %@", installed),
-                              actionTitle: actionTitle, essential: true) { [weak self] in self?.updateChecker.performUpdate(for: release) }
+                              actionTitle: actionTitle, essential: true) { [weak self] in self?.updateChecker.performUpdate() }
             case .upToDate:
                 ToastHUD.show(message: L("✓ 已是最新版本（%@）", installed), essential: true)
             case .failed:

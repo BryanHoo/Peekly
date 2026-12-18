@@ -5,7 +5,7 @@ import MSnipCore
 import QuartzCore
 
 /// 录屏标注画布面板：通过 `.nonactivatingPanel` 在标注模式下接收快捷键与文字输入，不激活 MSnip 也不抢占被录制应用的激活态
-final class RecordingDrawPanel: NSPanel {
+final class RecordingDrawPanel: InputMethodAwarePanel {
     var allowKey = false
     override var canBecomeKey: Bool { allowKey }
     override var canBecomeMain: Bool { false }

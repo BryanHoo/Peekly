@@ -128,9 +128,9 @@ final class UpdateChecker {
     }
 
     /// 统一更新入口：点击更新前若缓存超过新鲜期先核对一次 `releases/latest` 防止安装过时包；安装路径可写时原子替换，受限路径回退发布页
-    func performUpdate(for target: ReleaseInfo? = nil) {
+    func performUpdate() {
         if isInstalling {
-            if let release = target ?? available {
+            if !ToastHUD.isShowingProgress, let release = available {
                 if isDownloadingPhase {
                     ToastHUD.showProgress(
                         message: L("正在下载 Peekly %@…", release.version.description),
@@ -147,17 +147,14 @@ final class UpdateChecker {
             }
             return
         }
-        let fallback = target ?? available
+        guard !isResolvingBeforeInstall else { return }
+        // 悬停可使更新通知长时间保留，点击时与菜单、设置一样复核缓存。
+        let fallback = available
         let isFresh = !UpdateCheck.isDue(lastCheck: lastCheckedDate, now: Date(), interval: UpdateCheck.preInstallFreshnessWindow)
-        if let explicit = target {
-            executeUpdate(for: explicit)
-            return
-        }
         if isFresh, let fallback {
             executeUpdate(for: fallback)
             return
         }
-        guard !isResolvingBeforeInstall else { return }
         isResolvingBeforeInstall = true
         ToastHUD.show(message: L("正在检查更新…"), essential: true)
         check(userInitiated: true) { [weak self] outcome in

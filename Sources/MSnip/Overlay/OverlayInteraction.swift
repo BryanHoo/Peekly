@@ -413,15 +413,20 @@ extension OverlayView {
         case .creatingSelection:
             if let sel = selection, (sel.width < 6 || sel.height < 6) {
                 selection = nil; updateAutoSnap(at: convert(event.locationInWindow, from: nil), immediate: true)
-            } else if let sel = selection { updateToolbarLayout(); triggerQuickLaunchIfNeeded(); scheduleSilentBarcodeScan(for: sel) }
-        case .movingSelection:
+            } else if let sel = selection {
+                lastSelectionDragEnd = event.timestamp
+                updateToolbarLayout(); triggerQuickLaunchIfNeeded(); scheduleSilentBarcodeScan(for: sel)
+            }
+        case .movingSelection(let initial, _):
+            if selection != initial { lastSelectionDragEnd = event.timestamp }
             let end = convert(event.locationInWindow, from: nil)
             if doubleClickCopyGuard.shouldFinishOnMouseUp(at: end, selection: selection, now: ProcessInfo.processInfo.systemUptime) {
                 if isRecordingMode { confirmBeginRegionRecording() } else { exportAndFinish(mode: .copy) }
                 return
             }
             updateToolbarLayout(); syncMagnifierView(); if let sel = selection { scheduleSilentBarcodeScan(for: sel) }
-        case .resizingSelection:
+        case .resizingSelection(_, let initial, _):
+            if selection != initial { lastSelectionDragEnd = event.timestamp }
             doubleClickCopyGuard.reset()
             updateToolbarLayout(); syncMagnifierView(); if let sel = selection { scheduleSilentBarcodeScan(for: sel) }
         case .drawingAnnotation(let tool, let start):

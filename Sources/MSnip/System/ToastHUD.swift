@@ -48,6 +48,7 @@ enum ToastHUD {
     static var configuredDurationSeconds: Double = ToastDurationPolicy.defaultSeconds
 
     private static var activePanel: ToastPanel?
+    // 面板的 contentView 是背板容器，判断提示身份和原地更新都用容器里的卡片。
     private static var activeCard: ToastCardView?
     private static var activeTargetFrame: NSRect = .zero
     private static var isHovering = false
@@ -103,6 +104,35 @@ enum ToastHUD {
     }
 
     #if DEBUG
+    private static var auditingOffscreen = false
+
+    /// 走真实的面板和背板层级，检查下载到校验期间是否始终复用同一张卡片。
+    static func auditProgressPresentation() -> [String] {
+        auditingOffscreen = true
+        defer { dismissImmediate(); auditingOffscreen = false }
+        var failures: [String] = []
+        showProgress(message: "Download", progress: 0.02)
+        guard let panel = activePanel, let card = activeCard else { return ["Missing progress toast"] }
+        for step in 1...12 {
+            let fraction = Double(step) / 12
+            showProgress(message: step == 12 ? "Verify" : "Download", subtitle: "\(step)/12", progress: fraction)
+            if activePanel !== panel || activeCard !== card || !isShowingProgress || card.debugBarScale != fraction {
+                failures.append("Progress toast must update in place at step \(step)")
+                break
+            }
+        }
+        let pending = showPending(message: "OCR", actionTitle: "Cancel") {}
+        if !pending.isVisible || isShowingProgress { failures.append("Pending toast did not replace progress") }
+        showProgress(message: "Download", progress: 0.5)
+        if !pending.isVisible { failures.append("Download displaced an interactive toast") }
+        pending.dismiss()
+        if activePanel != nil || pending.isActive { failures.append("Pending toast failed to dismiss") }
+        showProgress(message: "Download", progress: 0.75)
+        pending.dismiss()
+        if !isShowingProgress { failures.append("An old pending toast dismissed newer progress") }
+        return failures
+    }
+
     static func debugMakeCardView(message: String, subtitle: String?, actionTitle: String?, compact: Bool) -> NSView {
         ToastCardView(
             rawMessage: message, subtitle: subtitle, preview: nil, swatch: nil,
@@ -174,7 +204,7 @@ enum ToastHUD {
         }
 
         private var isScheduled: Bool { !isDismissed && scheduledPending === self }
-        var isVisible: Bool { view.map { activePanel?.contentView === $0 } ?? false }
+        var isVisible: Bool { view.map { activeCard === $0 } ?? false }
         var isActive: Bool { isScheduled || isVisible }
 
         /// 原地换文字：卡片宽度不变，较长的说明放进副标题
@@ -194,10 +224,12 @@ enum ToastHUD {
         }
     }
 
+    static var isShowingProgress: Bool { activeCard?.isProgressMode == true }
+
     /// 持久进度提示卡（下载/校验等耗时操作）：原地更新文字与底部进度条，不闪屏、不自动消失，直到下一次 `show` 或 `dismissImmediate` 替换
     @inline(never)
     static func showProgress(message: String, subtitle: String? = nil, progress: Double) {
-        if let panel = activePanel, let view = panel.contentView as? ToastCardView {
+        if let view = activeCard {
             if view.isProgressMode {
                 dismissWorkItem?.cancel(); dismissWorkItem = nil
                 view.updateProgress(message: message, subtitle: subtitle, progress: progress)
@@ -255,6 +287,11 @@ enum ToastHUD {
             radiusProvider: { [weak contentView] in contentView?.resolvedCardRadius() ?? 12.0 }
         )
         panel.contentView = host
+        activePanel = panel
+        activeCard = contentView
+        #if DEBUG
+        if auditingOffscreen { return }
+        #endif
         panel.alphaValue = (screenPoint == nil) ? 0.85 : 1.0
         panel.orderFrontRegardless()
         if screenPoint == nil {
@@ -265,8 +302,6 @@ enum ToastHUD {
                 panel.animator().alphaValue = 1.0
             }
         }
-        activePanel = panel
-        activeCard = contentView
         if let holdSeconds { startCountdown(duration: holdSeconds, for: panel, view: contentView) }
     }
 
@@ -365,6 +400,9 @@ private final class ToastCardView: NSView {
     private var progressClipLayer: CALayer?
     private var progressTrackLayer: CALayer?
     private var progressBarLayer: CALayer?
+    #if DEBUG
+    var debugBarScale: CGFloat? { progressBarLayer?.transform.m11 }
+    #endif
 
     let panelSize: NSSize
     override var isFlipped: Bool { true }

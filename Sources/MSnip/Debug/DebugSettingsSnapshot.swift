@@ -1,5 +1,6 @@
 #if DEBUG
 import AppKit
+import Carbon
 import Foundation
 import MSnipCore
 
@@ -145,7 +146,9 @@ enum DebugSettingsSnapshot {
         accessibilityFailures += ShelfPanelController.auditScrollBounds(to: outDir, suffix: suffix)
         accessibilityFailures += LongShotControlBarView.auditControls()
         formFailures += auditQuickSaveDelivery()
+        formFailures += ToastHUD.auditProgressPresentation()
         formFailures += auditFocusedCopy()
+        formFailures += auditOverlayInput()
         renderCustomBars(to: outDir, suffix: suffix)
         autoreleasepool {
             let studio = CollageStudioController(); collageProbe = studio
@@ -181,6 +184,47 @@ enum DebugSettingsSnapshot {
             exit(6)
         }
         return true
+    }
+
+    /// 只向离屏画布派发事件，不写系统剪贴板，也不向前台应用发送按键。
+    @MainActor
+    private static func auditOverlayInput() -> [String] {
+        let panel = RecordingDrawPanel(contentRect: NSRect(x: 0, y: 0, width: 160, height: 60),
+                                       styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        panel.level = .screenSaver
+        let editor = NSTextView(frame: panel.frame)
+        panel.contentView?.addSubview(editor)
+        guard panel.makeFirstResponder(editor), panel.level < .popUpMenu else {
+            return ["Input method candidates obscured during editing"]
+        }
+        panel.makeFirstResponder(nil)
+        guard panel.level == .screenSaver else { return ["Annotation panel level was not restored"] }
+
+        guard let screen = NSScreen.main, let image = sampleImage(width: 640, height: 480),
+              let up = NSEvent.mouseEvent(with: .leftMouseUp, location: .zero, modifierFlags: [], timestamp: 10,
+                                          windowNumber: 0, context: nil, eventNumber: 1, clickCount: 1, pressure: 0)
+        else { return ["Missing selection fixture"] }
+        let overlay = OverlayView(snapshot: ScreenSnapshot(screen: screen, displayID: 0, cgImage: image),
+                                  regionDetector: RegionDetector(windows: [], chrome: .empty, primaryScreenHeight: screen.frame.height),
+                                  initialColorIndex: 0, initialLineWidth: 2, colorCopyFormat: .hex,
+                                  showShortcutTips: false, lastHistorySelection: nil, pinHint: "")
+        var copies = 0
+        overlay.onFinishCopy = { _, _, _ in copies += 1 }
+        overlay.selection = CGRect(x: 10, y: 10, width: 200, height: 120)
+        overlay.dragOp = .creatingSelection(anchor: .zero)
+        overlay.mouseUp(with: up)
+        let external = Int64(getpid()) + 1
+        let cases = [(external, 8, 0), (0, 15, 1), (Int64(getpid()), 20, 2), (external, 300, 3)]
+        for (pid, delay, expected) in cases {
+            guard let key = CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(kVK_ANSI_C), keyDown: true) else { return ["Missing copy event"] }
+            key.flags = .maskCommand
+            key.timestamp = UInt64(up.timestamp * 1_000_000_000) + UInt64(delay) * 1_000_000
+            key.setIntegerValueField(.eventSourceUnixProcessID, value: pid)
+            guard let event = NSEvent(cgEvent: key), overlay.performKeyEquivalent(with: event), copies == expected else {
+                return ["Unexpected copy after drag at +\(delay)ms: \(copies)"]
+            }
+        }
+        return []
     }
 
     /// 用队列里尚待处理的帧模拟用户点击完成，同时覆盖双击和导出期间取消。
