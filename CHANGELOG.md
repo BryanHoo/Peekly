@@ -1,5 +1,15 @@
 # 更新日志
 
+## [0.2.0](https://github.com/BryanHoo/Peekly/releases/tag/v0.2.0) · 2026-12-18
+
+- 截图时可分别设置窗口和控件的自动识别。
+- 支持恢复最近关闭的贴图，并为该操作设置快捷键。
+- 「翻译并原地替换」支持单独设置目标语言。
+- 鼠标悬停在暂存架图片上时，按空格可预览。
+- 修复输入法候选窗被录屏标注层遮挡，以及划词工具在截图框选后触发误复制的问题。
+
+[完整发布说明](docs/releases/v0.2.0.md)
+
 ## [0.1.0](https://github.com/BryanHoo/Peekly/releases/tag/v0.1.0) · 2026-12-16
 
 Peekly 改名后的首个公开版本，适用于 Apple 芯片 Mac 和 macOS 14 及以上。[完整发布说明](docs/releases/v0.1.0.md)

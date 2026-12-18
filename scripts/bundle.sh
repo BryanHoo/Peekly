@@ -6,7 +6,7 @@ cd "$ROOT_DIR"
 
 APP_NAME="Peekly"
 SWIFT_PRODUCT="MSnip"
-VERSION="0.1.0"
+VERSION="0.2.0"
 BUNDLE_ID="com.bryanhoo.Peekly"
 DIST_DIR="$ROOT_DIR/dist"
 APP_BUNDLE="$DIST_DIR/$APP_NAME.app"
