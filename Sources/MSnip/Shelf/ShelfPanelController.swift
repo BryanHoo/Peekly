@@ -37,7 +37,15 @@ final class ShelfPanelController {
     var leftNavBtn: ShelfEdgeArrowButton?
     var rightNavBtn: ShelfEdgeArrowButton?
     var emptyLabel: NSTextField?
-    weak var activeHoveredCard: ShelfCardView?
+    weak var hotKeyManager: HotKeyManager?
+    private var imagePreview: NSPanel?
+    weak var activeHoveredCard: ShelfCardView? {
+        didSet {
+            imagePreview?.orderOut(nil)
+            imagePreview = nil
+            hotKeyManager?.setShelfPreviewEnabled(activeHoveredCard?.canOCR == true && isVisible && isSuppressed?() != true)
+        }
+    }
     var selectedItemIDs: [UUID] = []
 
     var isPinnedOpen = false
@@ -50,6 +58,7 @@ final class ShelfPanelController {
     private var interactiveActivityToken: NSObjectProtocol?
     private var idleTeardownWork: DispatchWorkItem?
     nonisolated(unsafe) private var appearanceObserver: NSObjectProtocol?
+    nonisolated(unsafe) private var activationObserver: NSObjectProtocol?
 
     var triggerMode: TopShelfTriggerMode {
         get { edgeWatcher.triggerMode }
@@ -75,12 +84,21 @@ final class ShelfPanelController {
         edgeWatcher.panelScreenFrameProvider = { [weak self] in self?.activeScreenFrame }
         edgeWatcher.isPinnedProvider = { [weak self] in self?.isPinnedOpen ?? false }
         edgeWatcher.isVisibleProvider = { [weak self] in self?.isVisible ?? false }
+        // 常驻暂存架在切换前台应用时可能收不到 mouseExited，主动归还空格键。
+        activationObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.clearAllHoverStates() }
+        }
         appearanceObserver = NotificationCenter.default.addObserver(forName: .msnipAppearanceDidChange, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor [weak self] in self?.applyTheme() }
         }
     }
 
-    deinit { if let obs = appearanceObserver { NotificationCenter.default.removeObserver(obs) } }
+    deinit {
+        if let obs = appearanceObserver { NotificationCenter.default.removeObserver(obs) }
+        if let obs = activationObserver { NSWorkspace.shared.notificationCenter.removeObserver(obs) }
+    }
 
     func configureTrigger(mode: TopShelfTriggerMode, zone: TopShelfTriggerZone) {
         let modeChanged = (edgeWatcher.triggerMode != mode)
@@ -221,6 +239,37 @@ final class ShelfPanelController {
             layoutPanel(in: computePanelFrame(forItemCount: items.count, on: scr))
         }
         populateCards(items)
+    }
+
+    func toggleImagePreview() {
+        if let preview = imagePreview {
+            preview.orderOut(nil)
+            imagePreview = nil
+            return
+        }
+        guard let card = activeHoveredCard, card.canOCR, let panel, let screen = panel.screen,
+              isSuppressed?() != true else { return }
+        let image: NSImage?
+        switch card.item {
+        case .history(let entry):
+            image = historyRing.loadCGImage(for: entry).map { NSImage(cgImage: $0, size: .zero) }
+        case .custom(let file):
+            image = file.filePath.flatMap { ShelfStore.loadCardThumbnail(fileURL: URL(fileURLWithPath: $0), maxPixelSize: 2048) }
+        }
+        guard let image else { NSSound.beep(); return }
+        let visible = screen.visibleFrame
+        let scale = min(1, visible.width * 0.8 / image.size.width, visible.height * 0.7 / image.size.height)
+        let size = NSSize(width: image.size.width * scale, height: image.size.height * scale)
+        let frame = NSRect(x: visible.midX - size.width / 2, y: visible.midY - size.height / 2,
+                           width: size.width, height: size.height)
+        let preview = NSPanel(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        preview.contentView = NSImageView(image: image)
+        preview.ignoresMouseEvents = true
+        preview.hidesOnDeactivate = false
+        preview.level = .floating
+        preview.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        imagePreview = preview
+        if isVisible { preview.orderFrontRegardless() }
     }
 
     func setActiveHoveredCard(_ card: ShelfCardView) {
@@ -511,6 +560,9 @@ extension ShelfPanelController {
             let card = buildCardView(for: item, timeFormatter: tf)
             card.selectionOrder = selectedItemIDs.firstIndex(of: item.id).map { $0 + 1 }
             card.onHoverStart = { [weak self] c in self?.setActiveHoveredCard(c) }
+            card.onHoverEnd = { [weak self] card in
+                if self?.activeHoveredCard === card { self?.activeHoveredCard = nil }
+            }
             card.onToggleSelect = { [weak self] it in self?.toggleSelection(for: it) }
             card.frame = NSRect(x: x, y: 0, width: cardW, height: cardH)
             stripView.addSubview(card)
@@ -607,6 +659,19 @@ extension ShelfPanelController {
         guard let host = shelf.panel?.contentView, let root = shelf.rootView, let rail = shelf.railView,
               let scroll = shelf.scrollView, let next = shelf.rightNavBtn else { return ["Shelf unavailable"] }
         var failures: [String] = []
+        if let sample = NSImage(systemSymbolName: "photo", accessibilityDescription: nil)?.cgImage(forProposedRect: nil, context: nil, hints: nil),
+           let entry = ring.record(cgImage: sample, scaleFactor: 1) {
+            shelf.populateCards([.history(entry)])
+            shelf.activeHoveredCard = shelf.stripView?.subviews.first as? ShelfCardView
+            shelf.toggleImagePreview()
+            if (shelf.imagePreview?.contentView as? NSImageView)?.image == nil { failures.append("Shelf image preview missing") }
+            shelf.toggleImagePreview()
+            if shelf.imagePreview != nil { failures.append("Space failed to dismiss preview") }
+            shelf.toggleImagePreview()
+            if let card = shelf.activeHoveredCard { card.onHoverEnd?(card) }
+            if shelf.imagePreview != nil { failures.append("Preview survived hover exit") }
+            ring.flushPendingWrites()
+        } else { failures.append("Missing shelf image fixture") }
         for style in [AppSurfaceStyle.frosted, .classic, .liquidGlass] {
             GeekTheme.currentSurfaceStyle = style
             shelf.applyTheme()

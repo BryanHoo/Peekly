@@ -61,9 +61,9 @@ extension TranslationSettingsWindow {
         axPermBtn.onClick = { [weak self] in self?.onOpenPermissionGuide?(.accessibility) }
         permCard.addSubview(axPermBtn)
 
-        // 2) 基础（8 行：外观模式、界面质感、界面语言、开机自启、菜单栏图标、快捷键提示、自动识别、保存位置）
+        // 2) 基础（9 行：外观模式、界面质感、界面语言、开机自启、菜单栏图标、快捷键提示、窗口识别、控件识别、保存位置）
         y = permCard.frame.maxY + sectionGap
-        let baseCard = makeSettingsCard(title: L("基础"), rows: 8, y: y, cardX: cardX, cardW: cardW, in: content)
+        let baseCard = makeSettingsCard(title: L("基础"), rows: 9, y: y, cardX: cardX, cardW: cardW, in: content)
 
         modeControls.appearanceSegment = addSegmentRow(
             L("外观模式"), row: 0, width: 276, items: AppAppearanceMode.allCases.map(\.title),
@@ -97,14 +97,19 @@ extension TranslationSettingsWindow {
             tip: L("隐藏后快捷键仍然有效；在启动台或访达中再次打开 Peekly 即可回到设置"), in: baseCard, \.showMenuBarIcon
         )
         tipsSwitch = addBoolSwitchRow(L("截图时显示快捷键提示"), row: 5, in: baseCard, \.showShortcutTips)
-        autoSnapSwitch = addBoolSwitchRow(
-            L("截图时自动识别窗口与控件"), row: 6, isOn: true,
-            tip: L("开启时，鼠标移到窗口、按钮或面板上会自动高亮，单击即可选中；关闭后只能拖拽框选。截图时按「开 / 关自动识别」的单键（默认 U）可临时切换，只对本次截图生效"),
-            in: baseCard, \.autoSnapEnabled
+        autoSnapWindowSwitch = addBoolSwitchRow(
+            L("截图时自动识别窗口"), row: 6, isOn: true,
+            tip: L("开启后，鼠标移到窗口上会自动高亮，单击即可选中；关闭后不会识别整个窗口。窗口与控件都关闭后，只能拖拽框选。截图时按「开 / 关自动识别」的单键（默认 U）可临时切换，只对本次截图生效"),
+            in: baseCard, \.autoSnapWindowEnabled
+        )
+        autoSnapControlSwitch = addBoolSwitchRow(
+            L("截图时自动识别控件"), row: 7, isOn: true,
+            tip: L("开启后，鼠标移到按钮、面板、列表项等控件上会自动高亮，单击即可选中；关闭后不会识别控件。截图时按「开 / 关自动识别」的单键（默认 U）可临时切换，只对本次截图生效"),
+            in: baseCard, \.autoSnapControlEnabled
         )
 
-        baseCard.addHairline(atY: rowH * 7)
-        addRowLabel(L("截图保存位置"), y: rowH * 7, height: rowH, in: baseCard)
+        baseCard.addHairline(atY: rowH * 8)
+        addRowLabel(L("截图保存位置"), y: rowH * 8, height: rowH, in: baseCard)
         let chooseBtn = GeekButton(title: L("更改"), style: .subtle)
         let openDirBtn = GeekButton(title: L("打开"), style: .subtle)
         let openW = openDirBtn.widthFitting(atLeast: 56), chooseW = chooseBtn.widthFitting(atLeast: 56)
@@ -114,16 +119,16 @@ extension TranslationSettingsWindow {
         saveDirPathLabel.usesSingleLineMode = true
         saveDirPathLabel.cell?.truncatesLastVisibleLine = true
         saveDirPathLabel.toolTip = "~/Pictures/Peekly"
-        GeekTheme.placeCentered(saveDirPathLabel, x: 124, width: max(80, chooseX - 124 - 14), centerY: rowH * 7 + rowH * 0.5)
+        GeekTheme.placeCentered(saveDirPathLabel, x: 124, width: max(80, chooseX - 124 - 14), centerY: rowH * 8 + rowH * 0.5)
         saveDirPathLabel.autoresizingMask = [.width]
         baseCard.addSubview(saveDirPathLabel)
 
-        chooseBtn.frame = NSRect(x: chooseX, y: rowH * 7 + segY, width: chooseW, height: segH)
+        chooseBtn.frame = NSRect(x: chooseX, y: rowH * 8 + segY, width: chooseW, height: segH)
         chooseBtn.autoresizingMask = [.minXMargin]
         chooseBtn.onClick = { [weak self] in self?.chooseQuickSaveDirectory() }
         baseCard.addSubview(chooseBtn)
 
-        openDirBtn.frame = NSRect(x: openX, y: rowH * 7 + segY, width: openW, height: segH)
+        openDirBtn.frame = NSRect(x: openX, y: rowH * 8 + segY, width: openW, height: segH)
         openDirBtn.autoresizingMask = [.minXMargin]
         openDirBtn.onClick = { [weak self] in
             NSWorkspace.shared.open(ClipboardAndSave.resolveQuickSaveDirectory(preferred: self?.appConfigProvider?().lastSaveDirectory))
@@ -176,7 +181,8 @@ extension TranslationSettingsWindow {
         loginSwitch.isOn = LaunchAtLoginManager.isEnabled
         menuBarIconSwitch?.isOn = cfg.showMenuBarIcon
         tipsSwitch.isOn = cfg.showShortcutTips
-        autoSnapSwitch.isOn = cfg.autoSnapEnabled
+        autoSnapWindowSwitch.isOn = cfg.autoSnapWindowEnabled
+        autoSnapControlSwitch.isOn = cfg.autoSnapControlEnabled
         modeControls.languagePill?.selectedIndex = MSnipInterfaceLanguage.allCases.firstIndex(of: .current()) ?? 0
         keychainSwitch?.isOn = draft.preferKeychainStorage
         let supportedFmts = CaptureExportFormat.supportedFormats

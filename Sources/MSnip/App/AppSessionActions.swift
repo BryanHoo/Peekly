@@ -190,6 +190,8 @@ extension AppController {
     func makeShelfController() -> ShelfPanelController {
         hasShelfInitialized = true
         let s = ShelfPanelController(historyRing: historyRing)
+        s.hotKeyManager = hotKeyManager
+        hotKeyManager.onShelfPreview = { [weak s] in s?.toggleImagePreview() }
         s.isSuppressed = { [weak self] in
             guard let self else { return true }
             return self.activeSession != nil || self.activeLongShot != nil
@@ -352,6 +354,7 @@ extension AppController {
         case .fullScreenCapture: performFullScreenCapture(fromMenu: false)
         case .latex:             startQuickLatex()
         case .togglePins:        togglePinsVisibility()
+        case .restorePin:        restoreLastPin()
         case .repeatCapture:     repeatLastCapture()
         case .toggleShelf:       toggleTopShelf()
         }

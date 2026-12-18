@@ -16,6 +16,21 @@ public struct SnapCacheEntry: Equatable, Sendable {
     }
 }
 
+/// 截图自动吸附要识别的目标层级。窗口指完整顶层窗口及系统栏，控件指窗口内的按钮、面板、列表项等更小区域。
+public struct AutoSnapTargets: Equatable, Sendable {
+    public var windows: Bool
+    public var controls: Bool
+
+    public init(windows: Bool = true, controls: Bool = true) {
+        self.windows = windows
+        self.controls = controls
+    }
+
+    public var isEnabled: Bool { windows || controls }
+
+    public static let all = AutoSnapTargets(windows: true, controls: true)
+}
+
 /// 层级仍按面积排列，滚轮可以选中通栏分区。自动档在面板留白处默认选择完整面板。
 public struct AutoSnapHierarchy: Sendable {
     public private(set) var rects: [CGRect]
@@ -40,6 +55,44 @@ public struct AutoSnapHierarchy: Sendable {
             let fullWidth = abs(rect.minX - panel.minX) <= 3 && abs(rect.maxX - panel.maxX) <= 3
             return !fullWidth || leaves.contains { AutoSnapPolicy.isSameRegion($0, rect) }
         } ?? panelIndex
+    }
+
+    /// 按设置只保留窗口层或控件层。正常同时保留两层时直接返回，避免改变既有排序与默认档位。
+    /// 若原本选中的更具体目标被关闭，窗口档优先选顶层窗口；仅控件档优先选仍存在的具体控件。
+    public func scoped(to targets: AutoSnapTargets, windowRect: CGRect?, screenRect: CGRect) -> Self {
+        guard targets.isEnabled else {
+            var empty = self
+            empty.rects = []
+            empty.preferredIndex = 0
+            return empty
+        }
+        guard !(targets.windows && targets.controls) else { return self }
+
+        let oldPreferred = preferredRect
+        let isScreen: (CGRect) -> Bool = { AutoSnapPolicy.isSameRegion($0, screenRect) }
+        let isWindow: (CGRect) -> Bool = { rect in
+            windowRect.map { AutoSnapPolicy.isSameRegion(rect, $0) } ?? false
+        }
+        let kept = rects.filter { rect in
+            (isWindow(rect) || isScreen(rect)) ? targets.windows : targets.controls
+        }
+
+        var result = self
+        result.rects = kept
+        guard !kept.isEmpty else {
+            result.preferredIndex = 0
+            return result
+        }
+        if let oldPreferred, let index = kept.firstIndex(where: { AutoSnapPolicy.isSameRegion($0, oldPreferred) }) {
+            result.preferredIndex = index
+        } else if targets.windows,
+                  let index = kept.firstIndex(where: { isWindow($0) || isScreen($0) }) {
+            result.preferredIndex = index
+        } else {
+            // 保留数组的面积顺序，默认落到最小的控件候选。
+            result.preferredIndex = 0
+        }
+        return result
     }
 
     /// 改为选中 `rect`：层级里已有同一个框就直接选它，没有就按面积插进去，滚轮仍能切到其他层级

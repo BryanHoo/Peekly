@@ -163,6 +163,8 @@
 "全部世界语种 (%@)" = "All Languages (%@)";
 "使用自定义目标：「%@」" = "Use custom target “%@”";
 "按 ↩ 回车或点击直接生效" = "Press ↩ or click to apply";
+"跟随默认目标语言" = "Use default target language";
+"与「默认目标语言」保持一致" = "Same as Target language";
 
 /* Translation/ProviderAddAndPresetPopover.swift */
 "搜索厂商或服务（如 DeepSeek、豆包、腾讯、Ollama）…" = "Search providers (DeepSeek, Doubao, Ollama…)";
@@ -197,8 +199,10 @@
 "切换全应用窗口、悬浮通知与暂存架的外观主题（也可点击右上角一键切换）" = "Theme for all Peekly windows, notifications and the Shelf (also switchable from the top-right button)";
 "开机自动启动" = "Launch at login";
 "截图时显示快捷键提示" = "Show shortcut tips while capturing";
-"截图时自动识别窗口与控件" = "Auto-detect windows and controls while capturing";
-"开启时，鼠标移到窗口、按钮或面板上会自动高亮，单击即可选中；关闭后只能拖拽框选。截图时按「开 / 关自动识别」的单键（默认 U）可临时切换，只对本次截图生效" = "When on, windows, buttons and panels under the pointer are highlighted and a click selects them. When off, drag to select an area. While capturing, press the Toggle auto-detect key (U by default) to switch it for that capture only";
+"截图时自动识别窗口" = "Auto-detect windows while capturing";
+"开启后，鼠标移到窗口上会自动高亮，单击即可选中；关闭后不会识别整个窗口。窗口与控件都关闭后，只能拖拽框选。截图时按「开 / 关自动识别」的单键（默认 U）可临时切换，只对本次截图生效" = "Highlights complete windows under the pointer; click to select. When off, complete windows are not detected. If windows and controls are both off, drag to select an area. While capturing, press the Toggle auto-detect key (U by default) to switch auto-detect for that capture only";
+"截图时自动识别控件" = "Auto-detect controls while capturing";
+"开启后，鼠标移到按钮、面板、列表项等控件上会自动高亮，单击即可选中；关闭后不会识别控件。截图时按「开 / 关自动识别」的单键（默认 U）可临时切换，只对本次截图生效" = "Highlights controls such as buttons, panels and list items under the pointer; click to select. When off, controls are not detected. While capturing, press the Toggle auto-detect key (U by default) to switch auto-detect for that capture only";
 "截图保存位置" = "Save location";
 "更改" = "Change";
 "打开" = "Open";
@@ -322,6 +326,8 @@
 "默认翻译引擎" = "Translation engine";
 "从「模型与服务」池中挑选默认翻译引擎（同时用于截图翻译与划词 / 文本翻译）" = "Default service from Services tab (shared by screenshot and selection/text translation)";
 "默认目标语言" = "Target language";
+"原地替换目标语言" = "Translate & Replace target";
+"「翻译并原地替换」使用的目标语言；选「跟随默认目标语言」时与默认目标语言一致。划词翻译始终使用默认目标语言" = "Target language for Translate & Replace. Choose “Use default target language” to match Target language. Selection translation always uses Target language";
 "截图翻译展示方式" = "Screenshot display";
 "跟随鼠标" = "Follow Cursor";
 "固定位置" = "Fixed Position";
@@ -706,6 +712,8 @@
 "快捷识字 (OCR)" = "Extract Text (OCR)";
 "区域录屏 (GIF/MP4)" = "Record Area (GIF/MP4)";
 "延时截图" = "Delayed Capture";
+"恢复最近关闭的贴图" = "Reopen Last Closed Pin";
+"按关闭顺序从最近一张开始恢复贴图" = "Reopen closed pins, most recent first";
 "显隐全部贴图" = "Show / Hide All Pins";
 "呼出顶部暂存架" = "Toggle Top Shelf";
 "冻结屏幕框选、圈记标注、取色与独立窗口抓拍" = "Freeze the screen to select, annotate, pick colors or capture a window";
@@ -1205,6 +1213,7 @@
 "提取文字 (OCR)" = "Extract text (OCR)";
 "从暂存架移除" = "Remove from Shelf";
 "点击复制文件 · 拖拽直接分享" = "Click to copy the file · Drag to share";
+"空格预览 · 点击复制 · 拖拽分享 · ⌘+点击多选拼图" = "Space to preview · Click to copy · Drag to share · ⌘-click to select for a collage";
 "点击复制 · 拖拽分享 · ⌘+点击多选拼图" = "Click to copy · Drag to share · ⌘-click to select for a collage";
 "取消钉住（离开后自动收起）" = "Unpin (the Shelf closes when you move away)";
 "钉住暂存架保持展开" = "Pin the Shelf open";

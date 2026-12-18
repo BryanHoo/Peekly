@@ -37,7 +37,15 @@ extension OverlayView {
         }
         autoSnap.lastMoveUptime = now
 
-        let fast = regionDetector.fastMemoryHierarchy(at: localPoint, in: snapshot, windowOnly: fastWindowOnly == true, panelsOnly: false)
+        let windowOnlyFast = fastWindowOnly == true || !autoSnapControlEnabled
+        let targets = autoSnapTargets
+        let fast = regionDetector.fastMemoryHierarchy(
+            at: localPoint,
+            in: snapshot,
+            windowOnly: windowOnlyFast,
+            panelsOnly: false,
+            targets: targets
+        )
         let crossedWindow: Bool = {
             switch (autoSnap.activeWindowRect, fast.winRect) {
             case (nil, nil): return false
@@ -53,7 +61,7 @@ extension OverlayView {
         }
 
         // 鼠标进入尚未建立空间预索引的外部窗口时，立即在后台建表（完成后自动刷新，后续 120Hz 纯内存命中）
-        if snapshot.isSamplerReady && !fast.isComplete && !fast.isIndexed && fastWindowOnly != true {
+        if autoSnapControlEnabled, snapshot.isSamplerReady, !fast.isComplete, !fast.isIndexed, !windowOnlyFast {
             regionDetector.prepareWindowIndex(at: localPoint, in: snapshot, onReady: makePreindexRefreshHandler())
         }
 
@@ -65,7 +73,7 @@ extension OverlayView {
             autoSnap.stickyTrail.reset(to: fast.hierarchy.preferredRect)
             // 除首帧出框外，跨窗口与快扫全部启用连续临界阻尼弹簧过渡，杜绝生硬瞬移
             applyDetectedSnapStack(fast.hierarchy, animated: hadBox)
-        } else if fastWindowOnly != true, fast.hasFineHit || fast.isIndexed {
+        } else if !windowOnlyFast, fast.hasFineHit || fast.isIndexed {
             // 内存空间表/预索引命中：切入子控件或相邻兄弟项时当帧 0ms 切换目标并由弹簧平滑追赶；
             // 若是从小控件滑进 4px 缝隙退回外层大容器，交由下方短暂防闪保护，扫过一排按钮时绝不闪出外层大框。
             var trail = autoSnap.stickyTrail
@@ -86,7 +94,7 @@ extension OverlayView {
             }
         }
 
-        if fast.isComplete || fastWindowOnly == true { return }
+        if fast.isComplete || windowOnlyFast { return }
         if fast.isIndexed && fast.hasLeafHit {
             if hoveredAutoRect?.contains(localPoint) == true { autoSnap.confirmedPoint = localPoint }
             return
@@ -109,7 +117,7 @@ extension OverlayView {
         autoSnap.querySeq &+= 1
         let seq = autoSnap.querySeq
         let token = autoSnap.cancelToken
-        regionDetector.requestLatestHierarchy(at: localPoint, in: snapshot) { [weak self] refined, winRect in
+        regionDetector.requestLatestHierarchy(at: localPoint, in: snapshot, targets: autoSnapTargets) { [weak self] refined, winRect in
             guard let self, self.selection == nil, self.dragOp == nil, self.autoSnap.tierAnchorPoint == nil,
                   self.autoSnap.cancelToken == token, seq > self.autoSnap.appliedSeq,
                   let live = self.lastMousePoint else { return }
@@ -119,9 +127,15 @@ extension OverlayView {
             var trail = self.autoSnap.stickyTrail
             if !sameWindow { trail.reset() }
             let stable = trail.resolve(refined.stabilizingBoundary(keeping: current, at: live), at: live)
-            guard let target = stable.preferredRect,
-                  AutoSnapPolicy.refinedResultMayApply(target: target, queryPoint: localPoint, livePoint: live, current: current) else { return }
             self.autoSnap.appliedSeq = seq
+            guard let target = stable.preferredRect else {
+                self.autoSnap.stickyTrail = trail
+                self.autoSnap.confirmedPoint = nil
+                self.autoSnap.activeWindowRect = winRect
+                self.applyDetectedSnapStack(stable, animated: false)
+                return
+            }
+            guard AutoSnapPolicy.refinedResultMayApply(target: target, queryPoint: localPoint, livePoint: live, current: current) else { return }
             // 仅在极慢移动从小控件退回外层大容器时做短暂防闪缝保护；常规与快扫 0ms 立即落位
             if let current, self.autoSnap.smoothedSpeed <= 320, AutoSnapPolicy.isStrictlyInside(current, target) {
                 let delay = self.autoSnap.hoverDwell.remainingDelay(for: target, current: current, point: live,
@@ -169,7 +183,16 @@ extension OverlayView {
 
     /// `animated` 为 false（首帧、跨窗口、系统栏）时直接到位
     private func applyDetectedSnapStack(_ hierarchy: AutoSnapHierarchy, animated: Bool) {
-        guard let target = hierarchy.preferredRect else { return }
+        guard let target = hierarchy.preferredRect else {
+            let activeWindowRect = autoSnap.activeWindowRect
+            if !autoSnap.stack.isEmpty || autoSnap.displayedRect != nil || autoSnap.confirmedPoint != nil {
+                autoSnap.clearTargets()
+                // 保留当前窗口身份，避免仅控件模式下光标在窗口空白处移动时反复被当成“跨窗”。
+                autoSnap.activeWindowRect = activeWindowRect
+                syncGPUChromeLayers()
+            }
+            return
+        }
         if hoveredAutoRect != target { autoSnap.scrollAccumulator = 0 }
         autoSnap.stack = hierarchy.rects
         autoSnap.index = hierarchy.preferredIndex
@@ -288,7 +311,9 @@ extension OverlayView {
                 snapshot.preheatSamplerInBackground { [weak self] in
                     guard let self else { return }
                     if self.selection == nil {
-                        self.regionDetector.prepareVisibleWindows(in: self.snapshot, onReady: self.makePreindexRefreshHandler())
+                        if self.autoSnapControlEnabled {
+                            self.regionDetector.prepareVisibleWindows(in: self.snapshot, onReady: self.makePreindexRefreshHandler())
+                        }
                         self.refreshAutoSnapAtCurrentMouse()
                     }
                     self.syncMagnifierView()

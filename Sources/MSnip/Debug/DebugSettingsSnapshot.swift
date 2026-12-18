@@ -204,6 +204,15 @@ enum DebugSettingsSnapshot {
               let up = NSEvent.mouseEvent(with: .leftMouseUp, location: .zero, modifierFlags: [], timestamp: 10,
                                           windowNumber: 0, context: nil, eventNumber: 1, clickCount: 1, pressure: 0)
         else { return ["Missing selection fixture"] }
+        let pins = PinManager()
+        let first = pins.pin(cgImage: image, scaleFactor: 1, topLeftOnScreen: nil, screen: screen)
+        let second = pins.pin(cgImage: image, scaleFactor: 2, topLeftOnScreen: nil, screen: screen)
+        first.closePin()
+        second.closePin()
+        guard pins.restoreLastPin()?.imageScale == 2, pins.restoreLastPin()?.imageScale == 1,
+              pins.restoreLastPin() == nil, pins.count == 2 else { return ["Closed pin restore order"] }
+        pins.closeAll()
+
         let overlay = OverlayView(snapshot: ScreenSnapshot(screen: screen, displayID: 0, cgImage: image),
                                   regionDetector: RegionDetector(windows: [], chrome: .empty, primaryScreenHeight: screen.frame.height),
                                   initialColorIndex: 0, initialLineWidth: 2, colorCopyFormat: .hex,
@@ -213,6 +222,25 @@ enum DebugSettingsSnapshot {
         overlay.selection = CGRect(x: 10, y: 10, width: 200, height: 120)
         overlay.dragOp = .creatingSelection(anchor: .zero)
         overlay.mouseUp(with: up)
+        for enabled in [true, false] {
+            let legacy = Data("{\"autoSnapEnabled\":\(enabled)}".utf8)
+            guard var config = try? JSONDecoder().decode(AppConfig.self, from: legacy),
+                  config.autoSnapWindowEnabled == enabled, config.autoSnapControlEnabled == enabled else {
+                return ["Auto-snap legacy settings lost"]
+            }
+            config.autoSnapControlEnabled = !enabled
+            guard let data = try? JSONEncoder().encode(config),
+                  let saved = try? JSONDecoder().decode(AppConfig.self, from: data),
+                  saved.autoSnapWindowEnabled == enabled, saved.autoSnapControlEnabled != enabled else {
+                return ["Independent auto-snap settings lost"]
+            }
+            overlay.configureAutoSnap(windows: enabled, controls: !enabled)
+            overlay.setAutoSnapEnabled(false)
+            overlay.setAutoSnapEnabled(true)
+            guard overlay.autoSnapWindowEnabled == enabled, overlay.autoSnapControlEnabled != enabled else {
+                return ["Temporary toggle changed auto-snap targets"]
+            }
+        }
         let external = Int64(getpid()) + 1
         let cases = [(external, 8, 0), (0, 15, 1), (Int64(getpid()), 20, 2), (external, 300, 3)]
         for (pid, delay, expected) in cases {
@@ -491,6 +519,8 @@ enum DebugSettingsSnapshot {
 
         LanguagePickerPopover.shared.show(anchoredTo: anchor, current: .autoZhEn, dark: true, onPick: { _ in })
         render(LanguagePickerPopover.shared.debugContentView, "language")
+        LanguagePickerPopover.shared.showReplaceTarget(anchoredTo: anchor, current: nil, dark: true, onPick: { _ in })
+        render(LanguagePickerPopover.shared.debugContentView, "replace-language")
         LanguagePickerPopover.shared.showSource(anchoredTo: anchor, current: .auto, dark: true, onPick: { _ in })
         render(LanguagePickerPopover.shared.debugContentView, "source-language")
 

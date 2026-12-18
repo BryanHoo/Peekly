@@ -6,6 +6,7 @@ import MSnipCore
 extension TranslationSettingsWindow {
     func refreshTopBarPopups() {
         targetLangPill?.customDisplayTitle = draft.targetLang.displayName
+        replaceTargetLangPill?.customDisplayTitle = replaceTargetLangTitle
         ocrLatex.transModeSegment?.selectedIndex = (appConfigProvider?().translateAutoOpenDualPane ?? false) ? 1 : 0
         removeBtn?.isEnabled = draft.profiles.count > 1
         refreshTranslationEnginePill()

@@ -399,7 +399,12 @@ extension OverlayView {
             } else if autoSnapEnabled {
                 let token = autoSnap.cancelToken, click = autoSnap.clickSequence
                 let prior = autoSnap.confirmedPoint == nil ? nil : hoveredAutoRect
-                regionDetector.requestLatestHierarchy(at: anchor, in: snapshot, forClick: true) { [weak self] hierarchy, winRect in
+                regionDetector.requestLatestHierarchy(
+                    at: anchor,
+                    in: snapshot,
+                    forClick: true,
+                    targets: autoSnapTargets
+                ) { [weak self] hierarchy, winRect in
                     guard let self, self.autoSnap.cancelToken == token, self.autoSnap.clickSequence == click,
                           self.selection == nil, self.dragOp == nil else { return }
                     // 点下选中的框要和悬停时看到的一致，同样不换成更大的外层框

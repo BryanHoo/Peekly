@@ -302,6 +302,8 @@ public struct TranslationSettingsConfig: Codable, Equatable, Sendable {
     public var fallbackProfileID: UUID?
     public var compareProfileIDs: [UUID]
     public var targetLang: TranslationTargetLang
+    /// 「翻译并原地替换」单独使用的目标语言；nil 表示跟随 `targetLang`
+    public var replaceTargetLang: TranslationTargetLang?
     public var autoMergeLineBreaks: Bool
     public var preferKeychainStorage: Bool
     public var profiles: [TranslationProviderProfile]
@@ -311,6 +313,7 @@ public struct TranslationSettingsConfig: Codable, Equatable, Sendable {
         fallbackProfileID: UUID? = nil,
         compareProfileIDs: [UUID] = [],
         targetLang: TranslationTargetLang = .autoZhEn,
+        replaceTargetLang: TranslationTargetLang? = nil,
         autoMergeLineBreaks: Bool = false,
         preferKeychainStorage: Bool = false,
         profiles: [TranslationProviderProfile] = Self.defaultStarterProfiles()
@@ -320,6 +323,7 @@ public struct TranslationSettingsConfig: Codable, Equatable, Sendable {
         self.fallbackProfileID = fallbackProfileID ?? profiles.first(where: { $0.kind == .appleNative })?.id
         self.compareProfileIDs = compareProfileIDs
         self.targetLang = targetLang
+        self.replaceTargetLang = replaceTargetLang
         self.autoMergeLineBreaks = autoMergeLineBreaks
         self.preferKeychainStorage = preferKeychainStorage
     }
@@ -335,9 +339,13 @@ public struct TranslationSettingsConfig: Codable, Equatable, Sendable {
             ?? list.first(where: { $0.kind == .appleNative })?.id
         self.compareProfileIDs = (try? c.decodeIfPresent([UUID].self, forKey: .compareProfileIDs)) ?? []
         self.targetLang = (try? c.decodeIfPresent(TranslationTargetLang.self, forKey: .targetLang)) ?? .autoZhEn
+        self.replaceTargetLang = (try? c.decodeIfPresent(TranslationTargetLang.self, forKey: .replaceTargetLang))
         self.autoMergeLineBreaks = (try? c.decodeIfPresent(Bool.self, forKey: .autoMergeLineBreaks)) ?? false
         self.preferKeychainStorage = (try? c.decodeIfPresent(Bool.self, forKey: .preferKeychainStorage)) ?? false
     }
+
+    /// 「翻译并原地替换」实际使用的目标语言：未单独设置时跟随默认目标语言
+    public var effectiveReplaceTargetLang: TranslationTargetLang { replaceTargetLang ?? targetLang }
 
     /// 解析当前启用且参与多引擎并行对照的服务列表（最多 `CompareEngineSelection.maxParallelCount` 个，保持勾选顺序并自动去重）
     public var resolvedCompareProfiles: [TranslationProviderProfile] {

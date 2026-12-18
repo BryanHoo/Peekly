@@ -7,10 +7,14 @@ import MSnipCore
 final class LanguagePickerPopover: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSTextFieldDelegate {
     static let shared = LanguagePickerPopover()
 
+    /// 目标模式：`offersFollowDefault` 时首行为「跟随默认目标语言」，选中它回调 nil
     private enum PickerMode {
-        case target(current: TranslationTargetLang, onPick: (TranslationTargetLang) -> Void)
+        case target(current: TranslationTargetLang?, offersFollowDefault: Bool, onPick: (TranslationTargetLang?) -> Void)
         case source(current: TranslationSourceLang, onPick: (TranslationSourceLang) -> Void)
     }
+
+    /// 「跟随默认目标语言」行的内部取值：以 NUL 开头，不会与语种代码或 `custom:` 自定义值撞车
+    private static let followDefaultRaw = "\u{0}follow default"
 
     private enum RowItem {
         case header(String)
@@ -26,7 +30,7 @@ final class LanguagePickerPopover: NSObject, NSTableViewDataSource, NSTableViewD
     private var searchField: NSTextField!
     private var tableView: NSTableView!
     private var rows: [RowItem] = []
-    private var mode: PickerMode = .target(current: .autoZhEn, onPick: { _ in })
+    private var mode: PickerMode = .target(current: .autoZhEn, offersFollowDefault: false, onPick: { _ in })
     private var isDark = true
 
     private override init() {
@@ -47,7 +51,20 @@ final class LanguagePickerPopover: NSObject, NSTableViewDataSource, NSTableViewD
         dark: Bool,
         onPick: @escaping (TranslationTargetLang) -> Void
     ) {
-        present(anchoredTo: anchorView, mode: .target(current: current, onPick: onPick), dark: dark)
+        let mode = PickerMode.target(current: current, offersFollowDefault: false) { picked in
+            if let picked { onPick(picked) }
+        }
+        present(anchoredTo: anchorView, mode: mode, dark: dark)
+    }
+
+    /// 「翻译并原地替换」目标语言：current 为 nil 表示跟随默认目标语言，选中首行回调 nil
+    func showReplaceTarget(
+        anchoredTo anchorView: NSView,
+        current: TranslationTargetLang?,
+        dark: Bool,
+        onPick: @escaping (TranslationTargetLang?) -> Void
+    ) {
+        present(anchoredTo: anchorView, mode: .target(current: current, offersFollowDefault: true, onPick: onPick), dark: dark)
     }
 
     func showSource(
@@ -154,10 +171,13 @@ final class LanguagePickerPopover: NSObject, NSTableViewDataSource, NSTableViewD
         var built: [RowItem] = []
 
         switch mode {
-        case .target(let currentLang, _):
+        case .target(let currentLang, let offersFollowDefault, _):
             if q.isEmpty {
+                if offersFollowDefault {
+                    built.append(.option(rawValue: Self.followDefaultRaw, title: L("跟随默认目标语言"), subtitle: L("与「默认目标语言」保持一致"), isCustomAction: false))
+                }
                 built.append(.option(rawValue: TranslationTargetLang.autoZhEn.rawValue, title: L("自动互译（外→中 / 中→英）"), subtitle: L("智能识别原文语种"), isCustomAction: false))
-                if let custom = currentLang.customText {
+                if let currentLang, let custom = currentLang.customText {
                     built.append(.option(rawValue: currentLang.rawValue, title: L("自定义：%@", custom), subtitle: L("当前自定义目标"), isCustomAction: false))
                 }
                 built.append(.header(L("常用语种")))
@@ -240,8 +260,8 @@ final class LanguagePickerPopover: NSObject, NSTableViewDataSource, NSTableViewD
         let currentMode = mode
         popover.performClose(nil)
         switch currentMode {
-        case .target(_, let onPick):
-            onPick(TranslationTargetLang(rawValue: rawValue))
+        case .target(_, _, let onPick):
+            onPick(rawValue == Self.followDefaultRaw ? nil : TranslationTargetLang(rawValue: rawValue))
         case .source(_, let onPick):
             onPick(TranslationSourceLang(rawValue: rawValue))
         }
@@ -265,7 +285,7 @@ final class LanguagePickerPopover: NSObject, NSTableViewDataSource, NSTableViewD
         case .option(let raw, let title, let sub, let isCustomAct):
             let currentRaw: String
             switch mode {
-            case .target(let lang, _): currentRaw = lang.rawValue
+            case .target(let lang, _, _): currentRaw = lang?.rawValue ?? Self.followDefaultRaw
             case .source(let lang, _): currentRaw = lang.rawValue
             }
             let selected = (!isCustomAct && raw == currentRaw)

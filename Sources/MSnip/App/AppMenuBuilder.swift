@@ -115,7 +115,10 @@ extension AppController {
         histRoot.submenu = lazyHistoryMenu
         historyRootItem = histRoot; historySubmenu = lazyHistoryMenu; renderedHistoryMenuIDs = []
 
-        // 动态贴图管理项（仅在桌面存在贴图时出现）
+        if pinManager.canRestorePin {
+            addHotKeyMenuItem(to: menu, title: GlobalHotKeyAction.restorePin.title, symbol: "arrow.uturn.backward",
+                              action: #selector(restoreLastPin), slot: .restorePin)
+        }
         if pinManager.count > 0 {
             let visTitle = pinManager.arePinsHidden ? L("显示全部贴图（%@）", pinManager.count) : L("隐藏全部贴图（%@）", pinManager.count)
             addHotKeyMenuItem(to: menu, title: visTitle, symbol: pinManager.arePinsHidden ? "eye" : "eye.slash", action: #selector(togglePinsVisibility), slot: .togglePins)
@@ -311,6 +314,9 @@ extension AppController {
     }
 
     @objc func restoreClickThroughPins() { pinManager.restoreAllClickThroughPins() }
+    @objc func restoreLastPin() {
+        if pinManager.restoreLastPin() == nil { NSSound.beep() }
+    }
     @objc func closeAllPins() { pinManager.closeAll() }
     @objc func openHotKeyRecorder() { translationSettings.show(tab: .shortcuts) }
 

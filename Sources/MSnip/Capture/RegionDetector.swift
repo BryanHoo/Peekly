@@ -42,6 +42,7 @@ final class RegionDetector: @unchecked Sendable {
     private struct PendingQuery {
         let localPoint: CGPoint
         let snapshot: ScreenSnapshot
+        let targets: AutoSnapTargets
         let completion: @MainActor (AutoSnapHierarchy, CGRect?) -> Void
     }
     private var isWorkerBusy = false
@@ -68,7 +69,8 @@ final class RegionDetector: @unchecked Sendable {
     static func captureBeforeOverlay(
         primaryScreenHeight: CGFloat? = nil,
         frontmostPID: pid_t? = nil,
-        selfWindows: SelfWindowsSnapshot = .empty
+        selfWindows: SelfWindowsSnapshot = .empty,
+        preindexControls: Bool = true
     ) -> RegionDetector {
         let primaryH = primaryScreenHeight ?? (NSScreen.screens.first?.frame.height ?? 0)
         let selfPID = ProcessInfo.processInfo.processIdentifier
@@ -111,7 +113,7 @@ final class RegionDetector: @unchecked Sendable {
             if ignoredShellBundles.contains(bundleID) && rect.width > 400 && rect.height > 400 { continue }
             items.append(WindowSnapshotItem(windowID: winID, ownerPID: pid, ownerName: ownerName, globalBounds: rect, layer: layer))
         }
-        let chrome = RegionAXPreindexer.captureSystemChrome(menuBarRects: menuBarRects, frontmostPID: frontPID, skipMenuBarScan: hasOpenPopupMenu)
+        let chrome = RegionAXPreindexer.captureSystemChrome(menuBarRects: menuBarRects, frontmostPID: frontPID, skipMenuBarScan: hasOpenPopupMenu, includeControls: preindexControls)
         let detector = RegionDetector(
             windows: items,
             chrome: chrome,
@@ -120,7 +122,7 @@ final class RegionDetector: @unchecked Sendable {
             initialSelfCandidatesByWindow: selfWindows.subviewCandidatesByWindowID
         )
         // 不阻塞抓屏弹出：立刻在后台按前台优先顺序预索引顶层 3 个主要窗口（如飞书 + 后方终端），跨窗移动同样 0ms 命中
-        if !hasOpenPopupMenu {
+        if preindexControls && !hasOpenPopupMenu {
             var seeded: [WindowSnapshotItem] = []
             if let frontPID, frontPID != selfPID,
                let frontWin = items.first(where: { $0.ownerPID == frontPID && $0.layer == 0 && $0.globalBounds.width >= 160 && $0.globalBounds.height >= 120 }) {
@@ -285,26 +287,41 @@ final class RegionDetector: @unchecked Sendable {
         return (hit.windowID, hit.ownerName, lr)
     }
 
-    func fastMemoryHierarchy(at localPoint: CGPoint, in snapshot: ScreenSnapshot, windowOnly: Bool = false, panelsOnly: Bool = false)
+    func fastMemoryHierarchy(
+        at localPoint: CGPoint,
+        in snapshot: ScreenSnapshot,
+        windowOnly: Bool = false,
+        panelsOnly: Bool = false,
+        targets: AutoSnapTargets = .all
+    )
         -> (hierarchy: AutoSnapHierarchy, isComplete: Bool, hasFineHit: Bool, hasLeafHit: Bool, isIndexed: Bool, winRect: CGRect?) {
         let sbFallback = CGRect(origin: .zero, size: snapshot.screen.frame.size)
+        guard targets.isEnabled else {
+            return (AutoSnapHierarchy([]), true, false, false, true, nil)
+        }
         guard let map = resolveScreenMapping(at: localPoint, in: snapshot) else {
-            return (AutoSnapHierarchy([sbFallback]), true, false, false, true, nil)
+            return (AutoSnapHierarchy([sbFallback]).scoped(to: targets, windowRect: nil, screenRect: sbFallback),
+                    true, false, false, true, nil)
         }
         if let chromeStack = chrome.matchLocalStack(at: map.global, screenQuartzOrigin: map.origin, screenBoundsLocal: map.bounds) {
-            return (AutoSnapHierarchy(chromeStack), true, true, true, true, chromeStack.count >= 2 ? chromeStack[chromeStack.count - 2] : nil)
+            let winRect = chromeStack.count >= 2 ? chromeStack[chromeStack.count - 2] : nil
+            let hierarchy = AutoSnapHierarchy(chromeStack).scoped(to: targets, windowRect: winRect, screenRect: map.bounds)
+            return (hierarchy, true, true, true, true, winRect)
         }
         guard let topWin = windows.first(where: { $0.globalBounds.contains(map.global) }) else {
-            return (AutoSnapHierarchy([map.bounds]), false, false, false, false, nil)
+            let hierarchy = AutoSnapHierarchy([map.bounds]).scoped(to: targets, windowRect: nil, screenRect: map.bounds)
+            return (hierarchy, targets.windows && !targets.controls, false, false, false, nil)
         }
         let winLocal = toLocalRect(topWin.globalBounds, screenQuartzOrigin: map.origin).intersection(map.bounds)
         guard !winLocal.isNull, winLocal.width >= 24, winLocal.height >= 24 else {
-            return (AutoSnapHierarchy([map.bounds]), false, false, false, false, nil)
+            let hierarchy = AutoSnapHierarchy([map.bounds]).scoped(to: targets, windowRect: nil, screenRect: map.bounds)
+            return (hierarchy, targets.windows && !targets.controls, false, false, false, nil)
         }
 
         var cands: [CGRect] = [winLocal, map.bounds]
-        if windowOnly {
-            return (AutoSnapHierarchy(cands), false, false, false, false, winLocal)
+        if windowOnly || !targets.controls {
+            let hierarchy = AutoSnapHierarchy(cands).scoped(to: targets, windowRect: winLocal, screenRect: map.bounds)
+            return (hierarchy, !targets.controls, false, false, !targets.controls, winLocal)
         }
         let nearRim = Self.isNearWindowRim(localPoint, in: winLocal)
         var preferredLeaves: [CGRect] = []
@@ -330,15 +347,22 @@ final class RegionDetector: @unchecked Sendable {
             if item.isPanel, panel.map({ $0.contains(lr) }) ?? true { panel = lr }
         }
         let hierarchy = AutoSnapHierarchy(cands, panel: panel, leaves: preferredLeaves)
+            .scoped(to: targets, windowRect: winLocal, screenRect: map.bounds)
         let preferred = hierarchy.preferredRect
         let hasLeafHit = preferred.map { pref in atomicLeaves.contains { Self.isSameRegion($0, pref) } } ?? false
         return (hierarchy, false, cands.count > 2, hasLeafHit, isIndexed, winLocal)
     }
 
-    func requestLatestHierarchy(at localPoint: CGPoint, in snapshot: ScreenSnapshot, forClick: Bool = false, completion: @escaping @MainActor (AutoSnapHierarchy, CGRect?) -> Void) {
+    func requestLatestHierarchy(
+        at localPoint: CGPoint,
+        in snapshot: ScreenSnapshot,
+        forClick: Bool = false,
+        targets: AutoSnapTargets = .all,
+        completion: @escaping @MainActor (AutoSnapHierarchy, CGRect?) -> Void
+    ) {
         stateLock.lock()
         if isCancelled { stateLock.unlock(); return }
-        let query = PendingQuery(localPoint: localPoint, snapshot: snapshot, completion: completion)
+        let query = PendingQuery(localPoint: localPoint, snapshot: snapshot, targets: targets, completion: completion)
         if forClick { pendingClick = query } else { pendingQuery = query }
         if isWorkerBusy { stateLock.unlock(); return }
         isWorkerBusy = true
@@ -360,16 +384,23 @@ final class RegionDetector: @unchecked Sendable {
             guard let req = pendingClick ?? pendingQuery else { isWorkerBusy = false; stateLock.unlock(); return }
             if pendingClick != nil { pendingClick = nil } else { pendingQuery = nil }
             stateLock.unlock()
-            let res = computeFullHierarchy(at: req.localPoint, in: req.snapshot)
+            let res = computeFullHierarchy(at: req.localPoint, in: req.snapshot, targets: req.targets)
             DispatchQueue.main.async { MainActor.assumeIsolated { req.completion(res.hierarchy, res.winRect) } }
         }
     }
 
-    private func computeFullHierarchy(at localPoint: CGPoint, in snapshot: ScreenSnapshot) -> (hierarchy: AutoSnapHierarchy, winRect: CGRect?) {
+    private func computeFullHierarchy(
+        at localPoint: CGPoint,
+        in snapshot: ScreenSnapshot,
+        targets: AutoSnapTargets
+    ) -> (hierarchy: AutoSnapHierarchy, winRect: CGRect?) {
         let sbFallback = CGRect(origin: .zero, size: snapshot.screen.frame.size)
+        guard targets.isEnabled else { return (AutoSnapHierarchy([]), nil) }
         guard let map = resolveScreenMapping(at: localPoint, in: snapshot) else { return (AutoSnapHierarchy([sbFallback]), nil) }
         if let chromeStack = chrome.matchLocalStack(at: map.global, screenQuartzOrigin: map.origin, screenBoundsLocal: map.bounds) {
-            return (AutoSnapHierarchy(chromeStack), chromeStack.count >= 2 ? chromeStack[chromeStack.count - 2] : nil)
+            let winRect = chromeStack.count >= 2 ? chromeStack[chromeStack.count - 2] : nil
+            let hierarchy = AutoSnapHierarchy(chromeStack).scoped(to: targets, windowRect: winRect, screenRect: map.bounds)
+            return (hierarchy, winRect)
         }
 
         var cands: [CGRect] = [map.bounds]
@@ -381,7 +412,13 @@ final class RegionDetector: @unchecked Sendable {
         if let topWin = windows.first(where: { $0.globalBounds.contains(map.global) }) {
             let winLocal = toLocalRect(topWin.globalBounds, screenQuartzOrigin: map.origin).intersection(map.bounds)
             if !winLocal.isNull && winLocal.width >= 24 && winLocal.height >= 24 {
-                winLocalOut = winLocal; cands.append(winLocal)
+                winLocalOut = winLocal
+                if !targets.controls {
+                    let hierarchy = AutoSnapHierarchy([winLocal, map.bounds])
+                        .scoped(to: targets, windowRect: winLocal, screenRect: map.bounds)
+                    return (hierarchy, winLocal)
+                }
+                cands.append(winLocal)
                 let winArea = winLocal.width * winLocal.height
                 let nearRim = Self.isNearWindowRim(localPoint, in: winLocal)
                 var smallestInner: CGRect?
@@ -450,13 +487,20 @@ final class RegionDetector: @unchecked Sendable {
                 storeVerifiedCache(verifiedCacheEntries, for: topWin.windowID, at: nearRim ? nil : map.global)
             }
         } else {
+            if !targets.controls {
+                let hierarchy = AutoSnapHierarchy([map.bounds])
+                    .scoped(to: targets, windowRect: nil, screenRect: map.bounds)
+                return (hierarchy, nil)
+            }
             let desktopPanels = VisualDetector.enclosingPanels(at: localPoint, within: map.bounds, sampler: sampler, scale: snapshot.scaleFactor)
             panel = desktopPanels.first
             cands.append(contentsOf: desktopPanels)
             cands.append(contentsOf: VisualDetector.detectVisualRects(at: localPoint, within: panel ?? map.bounds, sampler: sampler, scale: snapshot.scaleFactor))
         }
 
-        return (AutoSnapHierarchy(cands, panel: panel, leaves: leaves), winLocalOut)
+        let hierarchy = AutoSnapHierarchy(cands, panel: panel, leaves: leaves)
+            .scoped(to: targets, windowRect: winLocalOut, screenRect: map.bounds)
+        return (hierarchy, winLocalOut)
     }
 
     /// 合并单点 AX 与 BFS 预索引候选：同框合并保留更强语义（如预索引发现的侧栏按钮与兄弟列表行标记）

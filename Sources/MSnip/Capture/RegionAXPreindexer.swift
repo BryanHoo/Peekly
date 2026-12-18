@@ -113,14 +113,14 @@ enum RegionAXPreindexer {
     static func captureSystemChrome(
         menuBarRects: [CGRect],
         frontmostPID: pid_t?,
-        skipMenuBarScan: Bool = false
+        skipMenuBarScan: Bool, includeControls: Bool
     ) -> SystemChromeSnapshot {
         guard AXIsProcessTrusted() else {
             return SystemChromeSnapshot(dockBarRect: nil, dockItemRects: [], menuBarRects: menuBarRects, menuBarItemRects: [])
         }
         let deadline = CFAbsoluteTimeGetCurrent() + 0.045
-        let (dockBar, dockItems) = scanDock(deadline: deadline)
-        let menuItems = skipMenuBarScan ? [] : scanMenuBarItems(frontmostPID: frontmostPID, deadline: deadline)
+        let (dockBar, dockItems) = scanDock(deadline: deadline, includeControls: includeControls)
+        let menuItems = skipMenuBarScan || !includeControls ? [] : scanMenuBarItems(frontmostPID: frontmostPID, deadline: deadline)
         return SystemChromeSnapshot(
             dockBarRect: dockBar,
             dockItemRects: dockItems,
@@ -318,7 +318,7 @@ enum RegionAXPreindexer {
 
     // MARK: - Dock & Menu Bar Pre-Scan
 
-    private static func scanDock(deadline: CFAbsoluteTime) -> (CGRect?, [CGRect]) {
+    private static func scanDock(deadline: CFAbsoluteTime, includeControls: Bool) -> (CGRect?, [CGRect]) {
         guard CFAbsoluteTimeGetCurrent() < deadline,
               let dockApp = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dock").first else {
             return (nil, [])
@@ -340,6 +340,8 @@ enum RegionAXPreindexer {
             guard AXUIElementCopyAttributeValue(child, kAXRoleAttribute as CFString, &roleRef) == .success,
                   (roleRef as? String) == "AXList" else { continue }
             let barRect = readBounds(of: child)
+            // 只识别窗口时保留 Dock 整体边界，跳过逐个图标的跨进程查询。
+            guard includeControls else { return (barRect, []) }
             var itemRefs: CFTypeRef?
             var itemRects: [CGRect] = []
             if CFAbsoluteTimeGetCurrent() < deadline,
@@ -446,7 +448,7 @@ enum RegionAXPreindexer {
 
     /// 在 `@MainActor` 抓屏瞬间直接提取 MSnip 自身可见窗口（如设置窗、拼图窗、OCR 窗、贴图窗）及内部有界控件（0.02ms 纯内存，免自进程 AX 死锁）
     @MainActor
-    static func captureSelfWindows(primaryScreenHeight: CGFloat) -> SelfWindowsSnapshot {
+    static func captureSelfWindows(primaryScreenHeight: CGFloat, includeControls: Bool) -> SelfWindowsSnapshot {
         var winMap: [CGWindowID: CGRect] = [:]
         var candsByWin: [CGWindowID: [AXCandidate]] = [:]
         func toQuartz(_ sr: NSRect) -> CGRect {
@@ -459,7 +461,7 @@ enum RegionAXPreindexer {
             guard screenWinFrame.width >= 24, screenWinFrame.height >= 24 else { continue }
             let qWin = toQuartz(screenWinFrame)
             winMap[winID] = qWin
-            guard !(win is PinWindow), let root = win.contentView else { continue }
+            guard includeControls, !(win is PinWindow), let root = win.contentView else { continue }
             var cands: [AXCandidate] = []
             collectVisualSubviewRects(in: root, window: win, windowQuartz: qWin, toQuartz: toQuartz, into: &cands)
             if !cands.isEmpty { candsByWin[winID] = cands }

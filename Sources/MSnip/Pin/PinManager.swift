@@ -17,6 +17,28 @@ final class PinManager {
     var defaultGlowStrength: CGFloat = 0.45
 
     private var windows: [PinWindow] = []
+    // 仅在当前进程保留已提交的图片和位置，不持有窗口、编辑器或识字结果。
+    private struct ClosedPin {
+        let image: CGImage
+        let scale, zoom, glow: CGFloat
+        let frame: CGRect
+        var bytes: Int { image.bytesPerRow * image.height }
+    }
+    private var closedPins: [ClosedPin] = []
+    var canRestorePin: Bool { !closedPins.isEmpty && count < Self.maxPins }
+
+    func restoreLastPin() -> PinWindow? {
+        guard canRestorePin, let last = closedPins.last,
+              let screen = NSScreen.screens.first(where: { $0.frame.contains(NSPoint(x: last.frame.midX, y: last.frame.midY)) })
+                ?? NSScreen.main else { return nil }
+        closedPins.removeLast()
+        let win = pin(cgImage: last.image, scaleFactor: last.scale, topLeftOnScreen: nil, screen: screen, glowStrength: last.glow)
+        if screen.visibleFrame.contains(last.frame) {
+            win.applyZoom(newZoom: last.zoom)
+            win.setImageScreenFrame(last.frame)
+        }
+        return win
+    }
     private let hoverCoordinator = PinHoverCoordinator()
     private(set) var arePinsHidden = false
 
@@ -42,6 +64,8 @@ final class PinManager {
             windows.forEach { $0.orderFrontRegardless() }
         }
         if windows.count >= Self.maxPins, let oldest = windows.first {
+            oldest.onClose = nil
+            windows.removeFirst()
             oldest.closePin()
         }
 
@@ -58,12 +82,21 @@ final class PinManager {
             self?.onGlowStrengthChanged?(g)
         }
         win.onClose = { [weak self] closed in
-            self?.windows.removeAll { $0 === closed }
-            self?.hoverCoordinator.syncMonitors()
-            if let self {
-                self.onCountChanged?(self.windows.count)
-                if self.windows.isEmpty { MemoryRelief.schedule() }
+            guard let self else { return }
+            let snapshot = ClosedPin(image: closed.currentCGImage, scale: closed.imageScale, zoom: closed.zoomFactor,
+                                     glow: closed.glowStrength, frame: closed.imageScreenFrame)
+            // 限制大图常驻内存，超大单图不挤掉已有的可恢复记录。
+            let budget = 64 * 1024 * 1024
+            if snapshot.bytes <= budget {
+                self.closedPins.append(snapshot)
+                while self.closedPins.count > 5 || self.closedPins.reduce(0, { $0 + $1.bytes }) > budget {
+                    self.closedPins.removeFirst()
+                }
             }
+            self.windows.removeAll { $0 === closed }
+            self.hoverCoordinator.syncMonitors()
+            self.onCountChanged?(self.windows.count)
+            if self.windows.isEmpty { MemoryRelief.schedule() }
         }
         win.onCloseAll = { [weak self] in
             self?.closeAll()
@@ -92,6 +125,9 @@ final class PinManager {
         }
 
         windows.append(win)
+        #if DEBUG
+        if CommandLine.arguments.contains("--debug-render-settings") { return win }
+        #endif
         win.orderFrontRegardless()
         hoverCoordinator.syncMonitors()
         hoverCoordinator.reconcileSoon(delay: 0.05)

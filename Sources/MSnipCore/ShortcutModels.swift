@@ -18,6 +18,7 @@ public enum GlobalHotKeyAction: String, CaseIterable, Codable, Sendable {
     case togglePins        = "togglePins"
     case repeatCapture     = "repeatCapture"
     case translateReplace  = "translateReplace"
+    case restorePin        = "restorePin"
 
     public var title: String {
         switch self {
@@ -33,6 +34,7 @@ public enum GlobalHotKeyAction: String, CaseIterable, Codable, Sendable {
         case .fullScreenCapture: return L("截取当前全屏")
         case .latex:             return L("公式识别 (LaTeX)")
         case .togglePins:        return L("显隐全部贴图")
+        case .restorePin:        return L("恢复最近关闭的贴图")
         case .repeatCapture:     return L("重截上次选区")
         case .toggleShelf:       return L("呼出顶部暂存架")
         }
@@ -52,6 +54,7 @@ public enum GlobalHotKeyAction: String, CaseIterable, Codable, Sendable {
         case .fullScreenCapture: return L("一键截取鼠标所在显示器整屏并复制到剪贴板")
         case .latex:             return L("框选数学公式直接识别并弹出 KaTeX 预览")
         case .togglePins:        return L("一键暂藏或恢复桌面上所有置顶贴图窗口")
+        case .restorePin:        return L("按关闭顺序从最近一张开始恢复贴图")
         case .repeatCapture:     return L("按上一次截图的选区位置静默重截并复制到剪贴板")
         case .toggleShelf:       return L("展开或收起屏幕顶部暂存架，集中拖拽最近截图、文件与文本")
         }
@@ -71,6 +74,7 @@ public enum GlobalHotKeyAction: String, CaseIterable, Codable, Sendable {
         case .fullScreenCapture: return "rectangle.dashed"
         case .latex:             return "function"
         case .togglePins:        return "eye.slash"
+        case .restorePin:        return "arrow.uturn.backward"
         case .repeatCapture:     return "arrow.clockwise"
         case .toggleShelf:       return "tray.and.arrow.down"
         }
@@ -83,7 +87,7 @@ extension GlobalHotKeyAction {
         switch self {
         case .capture, .fullScreenCapture, .longShot, .delayedCapture, .repeatCapture, .record: return .captureAndRecord
         case .ocr, .translate, .textTranslate, .translateReplace, .latex: return .recognizeAndTranslate
-        case .pin, .toggleShelf, .togglePins: return .pinsAndOrganize
+        case .pin, .toggleShelf, .togglePins, .restorePin: return .pinsAndOrganize
         }
     }
 }
@@ -107,7 +111,7 @@ public enum GlobalHotKeyActionGroup: Int, CaseIterable, Sendable {
         switch self {
         case .captureAndRecord:      return [.capture, .fullScreenCapture, .longShot, .delayedCapture, .repeatCapture, .record]
         case .recognizeAndTranslate: return [.ocr, .translate, .textTranslate, .translateReplace, .latex]
-        case .pinsAndOrganize:       return [.pin, .toggleShelf, .togglePins]
+        case .pinsAndOrganize:       return [.pin, .toggleShelf, .togglePins, .restorePin]
         }
     }
 }

@@ -121,6 +121,38 @@ func testAutoSnapPolicy() {
     trail.reset()
     check(shown(AutoSnapHierarchy([group, settingsWin]), at: CGPoint(x: 640, y: 410)) == group, "重置（跨窗口）后直接采用新结果")
 
+    // 窗口 / 控件两个设置分别过滤同一份层级：控件档不能只剩窗口，窗口档也不能被按钮抢走，两个都关时没有目标。
+    let screen = CGRect(x: 0, y: 0, width: 1440, height: 900)
+    let scopedHierarchy = AutoSnapHierarchy([screen, settingsWin, group, dot], panel: group, leaves: [dot])
+    let both = scopedHierarchy.scoped(to: AutoSnapTargets(windows: true, controls: true),
+                                       windowRect: settingsWin, screenRect: screen)
+    let controlsOnly = scopedHierarchy.scoped(to: AutoSnapTargets(windows: false, controls: true),
+                                              windowRect: settingsWin, screenRect: screen)
+    let windowsOnly = scopedHierarchy.scoped(to: AutoSnapTargets(windows: true, controls: false),
+                                             windowRect: settingsWin, screenRect: screen)
+    let neither = scopedHierarchy.scoped(to: AutoSnapTargets(windows: false, controls: false),
+                                         windowRect: settingsWin, screenRect: screen)
+    check(both.preferredRect == dot && both.rects == scopedHierarchy.rects, "窗口和控件都开启时沿用完整层级")
+    check(controlsOnly.preferredRect == dot && controlsOnly.rects == [dot, group],
+          "只识别控件时去掉屏幕与顶层窗口，只留下按钮和面板")
+    check(windowsOnly.preferredRect == settingsWin && windowsOnly.rects == [settingsWin, screen],
+          "只识别窗口时去掉所有内部控件，默认选中完整窗口")
+    check(neither.preferredRect == nil && neither.rects.isEmpty, "窗口和控件都关闭时不产生任何自动吸附目标")
+
+    let dockItem = CGRect(x: 500, y: 850, width: 56, height: 50)
+    let dockBar = CGRect(x: 480, y: 845, width: 96, height: 55)
+    let dockWithItem = AutoSnapHierarchy([screen, dockBar, dockItem])
+    check(dockWithItem.scoped(to: AutoSnapTargets(windows: true, controls: false),
+                              windowRect: dockBar, screenRect: screen).preferredRect == dockBar,
+          "只识别窗口时程序坞保留底栏但不吸附单个图标")
+    check(dockWithItem.scoped(to: AutoSnapTargets(windows: false, controls: true),
+                              windowRect: dockBar, screenRect: screen).preferredRect == dockItem,
+          "只识别控件时程序坞图标仍可单独吸附")
+    let dockBarOnly = AutoSnapHierarchy([screen, dockBar])
+    check(dockBarOnly.scoped(to: AutoSnapTargets(windows: false, controls: true),
+                             windowRect: dockBar, screenRect: screen).preferredRect == nil,
+          "只识别控件时停在窗口或系统栏空白处不应高亮整条栏")
+
     // 同父并列兄弟项识别：飞书会话列表行（无边框竖排）和横向卡片应命中，单个包装 div 与超大半屏不命中
     let feishuWin = CGSize(width: 1316, height: 679)
     let chatRows = [

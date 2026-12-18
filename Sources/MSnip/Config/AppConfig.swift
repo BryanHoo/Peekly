@@ -17,7 +17,8 @@ struct AppConfig: Codable {
     var recentSaveDirectories: [String] = []
     var colorCopyFormat: ColorCopyFormat = .hex
     var showShortcutTips: Bool = true
-    var autoSnapEnabled: Bool = true
+    var autoSnapWindowEnabled: Bool = true
+    var autoSnapControlEnabled: Bool = true
     var showMenuBarIcon: Bool = true
     var preferredRecordingFormat: RecordingFormat = .gif
     var recordInteractionHUD: Bool = true
@@ -54,7 +55,8 @@ struct AppConfig: Codable {
         case hotKeyPreset, hotKeysEnabled, forcePriorityHotKeys, globalHotKeyOverrides, customCanvasKeys
         case customCaptureCombo, customPinCombo, customOCRCombo
         case defaultColorIndex, defaultLineWidth, lastSaveDirectory, recentSaveDirectories
-        case colorCopyFormat, showShortcutTips, autoSnapEnabled, showMenuBarIcon, preferredRecordingFormat, recordInteractionHUD, recordingOptions, defaultTextCapsule
+        case colorCopyFormat, showShortcutTips, autoSnapEnabled, autoSnapWindowEnabled, autoSnapControlEnabled
+        case showMenuBarIcon, preferredRecordingFormat, recordInteractionHUD, recordingOptions, defaultTextCapsule
         case ocrAutoOpenDualPane, ocrPresentation, ocrPresentationRevision, ocrAutoPolicy, translateAutoOpenDualPane
         case selectionBubbleEnabled, textTranslateShowDictionary, textTranslatePlacement
         case exportImageFormat, exportAt1xScale, appearanceMode, surfaceStyle, terminalPasteAdaptEnabled
@@ -113,7 +115,10 @@ struct AppConfig: Codable {
         recentSaveDirectories = Self.decodeVal(c, [String].self, .recentSaveDirectories) ?? []
         colorCopyFormat = Self.decodeVal(c, ColorCopyFormat.self, .colorCopyFormat) ?? .hex
         showShortcutTips = Self.decodeBool(c, .showShortcutTips, true)
-        autoSnapEnabled = Self.decodeBool(c, .autoSnapEnabled, true)
+        // 旧版只有一个总开关：升级后同时落到窗口与控件两项；旧值关闭时两项都保持关闭。
+        let legacyAutoSnapEnabled = Self.decodeBool(c, .autoSnapEnabled, true)
+        autoSnapWindowEnabled = Self.decodeBool(c, .autoSnapWindowEnabled, legacyAutoSnapEnabled)
+        autoSnapControlEnabled = Self.decodeBool(c, .autoSnapControlEnabled, legacyAutoSnapEnabled)
         showMenuBarIcon = Self.decodeBool(c, .showMenuBarIcon, true)
         preferredRecordingFormat = Self.decodeVal(c, RecordingFormat.self, .preferredRecordingFormat) ?? .gif
         recordInteractionHUD = Self.decodeBool(c, .recordInteractionHUD, true)
@@ -175,7 +180,10 @@ struct AppConfig: Codable {
         try Self.encodeVal(&c, recentSaveDirectories, .recentSaveDirectories)
         try Self.encodeVal(&c, colorCopyFormat, .colorCopyFormat)
         try Self.encodeVal(&c, showShortcutTips, .showShortcutTips)
-        try Self.encodeVal(&c, autoSnapEnabled, .autoSnapEnabled)
+        try Self.encodeVal(&c, autoSnapWindowEnabled, .autoSnapWindowEnabled)
+        try Self.encodeVal(&c, autoSnapControlEnabled, .autoSnapControlEnabled)
+        // 降级到旧版时，只要仍开启任一识别层级就保留总开关开启。
+        try Self.encodeVal(&c, autoSnapWindowEnabled || autoSnapControlEnabled, .autoSnapEnabled)
         try Self.encodeVal(&c, showMenuBarIcon, .showMenuBarIcon)
         try Self.encodeVal(&c, preferredRecordingFormat, .preferredRecordingFormat)
         try Self.encodeVal(&c, recordInteractionHUD, .recordInteractionHUD)

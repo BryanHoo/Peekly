@@ -14,6 +14,20 @@ final class HotKeyManager {
     private(set) var isPriorityTapActive: Bool = false
     private(set) var failedActions: [GlobalHotKeyAction] = []
 
+    // ID 0 留给暂存架的临时空格键，悬停结束立即归还，避免抢走前台应用的键盘焦点。
+    private var previewKey: EventHotKeyRef?
+    var onShelfPreview: (() -> Void)?
+
+    func setShelfPreviewEnabled(_ enabled: Bool) {
+        if !enabled, let key = previewKey {
+            UnregisterEventHotKey(key)
+            previewKey = nil
+        } else if enabled && previewKey == nil {
+            let id = EventHotKeyID(signature: Self.signature, id: 0)
+            RegisterEventHotKey(UInt32(kVK_Space), 0, id, GetApplicationEventTarget(), 0, &previewKey)
+        }
+    }
+
     private var eventHandlerRef: EventHandlerRef?
     private var hotKeyRefs: [UInt32: EventHotKeyRef] = [:]
     private let priorityTap = HotKeyEventTapEngine()
@@ -26,6 +40,7 @@ final class HotKeyManager {
     }
 
     deinit {
+        setShelfPreviewEnabled(false)
         unregisterAll()
         if let ref = eventHandlerRef {
             RemoveEventHandler(ref)
@@ -104,13 +119,17 @@ final class HotKeyManager {
                 guard status == noErr, hotKeyID.signature == HotKeyManager.signature else {
                     return OSStatus(eventNotHandledErr)
                 }
+                let manager = Unmanaged<HotKeyManager>.fromOpaque(userData).takeUnretainedValue()
+                if hotKeyID.id == 0 {
+                    DispatchQueue.main.async { manager.onShelfPreview?() }
+                    return noErr
+                }
                 let idx = Int(hotKeyID.id) - 1
                 let actions = GlobalHotKeyAction.allCases
                 guard actions.indices.contains(idx) else {
                     return OSStatus(eventNotHandledErr)
                 }
                 let action = actions[idx]
-                let manager = Unmanaged<HotKeyManager>.fromOpaque(userData).takeUnretainedValue()
                 DispatchQueue.main.async { manager.onTrigger?(action) }
                 return noErr
             },

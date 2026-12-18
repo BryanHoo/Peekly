@@ -97,8 +97,15 @@ final class OverlayView: NSView, NSTextFieldDelegate {
     var lastMousePoint: CGPoint?
     var colorCopyFormat: ColorCopyFormat { didSet { syncMagnifierView() } }
     var showShortcutTips: Bool { didSet { syncShortcutTipsView() } }
-    /// 悬停时自动高亮窗口与控件；关闭后只能拖拽框选，单击不会选中（设置里的默认值，截图中可按键临时切换）
-    var autoSnapEnabled = true
+    /// 悬停时分别自动高亮完整窗口和窗口内控件；两者都关闭时只能拖拽框选。
+    var autoSnapWindowEnabled = true
+    var autoSnapControlEnabled = true
+    var configuredAutoSnapWindows = true
+    var configuredAutoSnapControls = true
+    var autoSnapTargets: AutoSnapTargets {
+        AutoSnapTargets(windows: autoSnapWindowEnabled, controls: autoSnapControlEnabled)
+    }
+    var autoSnapEnabled: Bool { autoSnapWindowEnabled || autoSnapControlEnabled }
     var lastHistorySelection: CGRect?
     var activeSideSlider: OverlaySideSliderMode?
     var isSaveMenuVisible = false

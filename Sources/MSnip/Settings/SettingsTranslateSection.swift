@@ -24,7 +24,7 @@ extension TranslationSettingsWindow {
         hkBtn.onClick = { [weak self] in self?.revealGlobalShortcuts(.textTranslate, .translateReplace) }
         content.addSubview(hkBtn); ocrLatex.textTransHotKeyBtn = hkBtn
 
-        let trCard = GeekCardView(frame: NSRect(x: cardX, y: 0, width: cardW, height: rowH * 7))
+        let trCard = GeekCardView(frame: NSRect(x: cardX, y: 0, width: cardW, height: rowH * 8))
         trCard.autoresizingMask = [.width]
         content.addSubview(trCard); ocrLatex.transCard = trCard
 
@@ -46,8 +46,19 @@ extension TranslationSettingsWindow {
         targetLangPill.onCustomClick = { [weak self] anchor in self?.presentTargetLanguagePicker(from: anchor) }
         trCard.addSubview(targetLangPill)
 
+        trCard.addHairline(atY: rowH * 2)
+        let replaceTip = L("「翻译并原地替换」使用的目标语言；选「跟随默认目标语言」时与默认目标语言一致。划词翻译始终使用默认目标语言")
+        addRowLabel(L("原地替换目标语言"), y: rowH * 2, height: rowH, in: trCard, toolTip: replaceTip)
+        let replacePill = GeekDropdownPill(symbol: "arrow.left.arrow.right")
+        replacePill.helpText = replaceTip
+        replacePill.customDisplayTitle = replaceTargetLangTitle
+        replacePill.frame = NSRect(x: segX, y: rowH * 2 + ctrlY, width: segW, height: ctrlH)
+        replacePill.autoresizingMask = [.minXMargin]
+        replacePill.onCustomClick = { [weak self] anchor in self?.presentReplaceTargetLanguagePicker(from: anchor) }
+        trCard.addSubview(replacePill); replaceTargetLangPill = replacePill
+
         ocrLatex.transModeSegment = addSegmentRow(
-            L("截图翻译展示方式"), row: 2, width: segW, items: [L("原位译文"), L("双栏面板")],
+            L("截图翻译展示方式"), row: 3, width: segW, items: [L("原位译文"), L("双栏面板")],
             tip: L("原位译文：在截图选区内直接悬浮替换译文；双栏面板：打开双栏流式翻译对照窗（按住 ⌥ 点击可临时切换）。只对截图时生效，翻译贴图和长截图总是打开双栏面板"),
             in: trCard
         ) { [weak self] idx in
@@ -56,7 +67,7 @@ extension TranslationSettingsWindow {
 
         // 划词与文本翻译偏好（并入翻译卡片，保持「翻译 / OCR / LaTeX」三卡片对齐）
         ocrLatex.textPlacementSegment = addSegmentRow(
-            L("翻译窗口显示位置"), row: 3, width: segW, items: TextTranslateWindowPlacement.allCases.map(\.title),
+            L("翻译窗口显示位置"), row: 4, width: segW, items: TextTranslateWindowPlacement.allCases.map(\.title),
             tip: L("跟随鼠标：在划词或光标附近弹出；固定位置：默认在屏幕中央显示，拖动或调宽后自动记忆位置，跨屏时自动居中到当前屏"),
             in: trCard
         ) { [weak self] idx in
@@ -66,7 +77,7 @@ extension TranslationSettingsWindow {
         }
 
         ocrLatex.selectionBubbleSwitch = addSwitchRow(
-            L("选中文字后显示悬浮译标"), row: 4, isOn: true,
+            L("选中文字后显示悬浮译标"), row: 5, isOn: true,
             tip: L("在其他应用中鼠标拖选或双击文字后，光标附近浮出轻巧译标，点击即翻；优先零剪贴板读取，终端与 Electron 自动无损兼容，右键译标可快速关闭（需「辅助功能」权限）"),
             in: trCard
         ) { [weak self] on in
@@ -104,6 +115,21 @@ extension TranslationSettingsWindow {
             tip: L("选中或输入 1–3 个词时，在译文上方同步展示 macOS 内建词典音标与释义"),
             in: trCard, onToggle: bindBoolConfig(\.textTranslateShowDictionary)
         )
+    }
+
+    /// 「原地替换目标语言」下拉的显示文字：未单独设置时显示「跟随默认目标语言」
+    var replaceTargetLangTitle: String { draft.replaceTargetLang?.displayName ?? L("跟随默认目标语言") }
+
+    func presentReplaceTargetLanguagePicker(from anchor: NSView) {
+        LanguagePickerPopover.shared.showReplaceTarget(
+            anchoredTo: anchor, current: draft.replaceTargetLang, dark: GeekTheme.isDark
+        ) { [weak self] picked in
+            guard let self else { return }
+            self.commitCurrentFormEdits()
+            self.draft.replaceTargetLang = picked
+            self.replaceTargetLangPill?.customDisplayTitle = self.replaceTargetLangTitle
+            self.persistDraft()
+        }
     }
 
     private func translationProviderSymbol(_ kind: TranslationProviderKind) -> String {
@@ -242,7 +268,7 @@ extension TranslationSettingsWindow {
             (ocrLatex.textAutoMergeRow, true),
             (ocrLatex.textDictRow, true)
         ]
-        var y: CGFloat = 44 * 5
+        var y: CGFloat = 44 * 6
         for (row, vis) in rows {
             row?.isHidden = !vis
             if vis, let r = row { r.frame.origin.y = y; y += r.frame.height }

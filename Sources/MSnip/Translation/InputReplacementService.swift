@@ -108,12 +108,12 @@ enum InputReplacementService {
             showFailure(err); return
         }
 
-        // 2) 非激活轻提示（不抢外部焦点）+ 复用统一翻译引擎（自动跟随默认引擎与默认目标语言）
+        // 2) 非激活轻提示（不抢外部焦点）+ 复用统一翻译引擎（跟随默认引擎；目标语言用「原地替换目标语言」，未设置时跟随默认目标语言）
         let pending = ToastHUD.showPending(message: L("正在翻译并替换…"), actionTitle: L("取消")) {
             cancelActive()
         }
         defer { pending.dismiss() }
-        let targetLang = TranslationService.shared.settings.targetLang
+        let targetLang = TranslationService.shared.settings.effectiveReplaceTargetLang
         let res: TranslationService.RunResult
         do {
             res = try await TranslationService.shared.translateDocument(

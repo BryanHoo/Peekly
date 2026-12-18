@@ -16,11 +16,12 @@ final class ShelfCardView: NSView, NSDraggingSource {
     private let subtitleText: String
     private let symbolName: String?
     private let textSnippet: String?
-    private let canOCR: Bool
+    let canOCR: Bool
     private let isFileNonImage: Bool
     private let overlayView = ShelfCardOverlayView(frame: NSRect(origin: .zero, size: ShelfCardView.cardSize))
 
     var onHoverStart: ((ShelfCardView) -> Void)?
+    var onHoverEnd: ((ShelfCardView) -> Void)?
     var onToggleSelect: ((ShelfCardItem) -> Void)?
     var onCopy: ((ShelfCardItem) -> Void)?
     var onEdit: ((ShelfCardItem) -> Void)?
@@ -68,6 +69,7 @@ final class ShelfCardView: NSView, NSDraggingSource {
         case 0:  toolTip = isFileNonImage ? L("在访达中显示") : L("贴图到桌面")
         case 1:  toolTip = L("提取文字 (OCR)")
         case 2:  toolTip = L("从暂存架移除")
+        case nil where canOCR: toolTip = L("空格预览 · 点击复制 · 拖拽分享 · ⌘+点击多选拼图")
         default: toolTip = isFileNonImage ? L("点击复制文件 · 拖拽直接分享") : L("点击复制 · 拖拽分享 · ⌘+点击多选拼图")
         }
     }
@@ -81,13 +83,17 @@ final class ShelfCardView: NSView, NSDraggingSource {
         updateHover(at: convert(event.locationInWindow, from: nil))
     }
 
-    override func mouseExited(with event: NSEvent) { clearHover() }
+    override func mouseExited(with event: NSEvent) {
+        clearHover()
+        onHoverEnd?(self)
+    }
 
     override func mouseMoved(with event: NSEvent) {
         updateHover(at: convert(event.locationInWindow, from: nil))
     }
 
     override func mouseDown(with event: NSEvent) {
+        onHoverEnd?(self)
         let p = convert(event.locationInWindow, from: nil)
         if let hit = overlayView.actionSlots().slots.first(where: { $0.rect.contains(p) }) {
             switch hit.tag {

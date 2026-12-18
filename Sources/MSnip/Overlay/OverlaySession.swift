@@ -64,7 +64,8 @@ final class OverlaySession {
         lineWidth: CGFloat,
         colorCopyFormat: ColorCopyFormat,
         showShortcutTips: Bool,
-        autoSnapEnabled: Bool = true,
+        autoSnapWindowsEnabled: Bool = true,
+        autoSnapControlsEnabled: Bool = true,
         textCapsule: Bool = false,
         pinHint: String,
         saveFolderOptions: [QuickSaveFolder] = [],
@@ -97,7 +98,7 @@ final class OverlaySession {
                 lastHistorySelection: Self.lastSelectionByDisplay[snap.displayID],
                 pinHint: pinHint
             )
-            view.autoSnapEnabled = autoSnapEnabled
+            view.configureAutoSnap(windows: autoSnapWindowsEnabled, controls: autoSnapControlsEnabled)
             view.style.textCapsule = textCapsule
             view.toolbar.textCapsule = textCapsule
             view.toolbar.recordingFormat = recordingFormat

@@ -231,6 +231,13 @@ extension OverlayView {
         return true
     }
 
+    func configureAutoSnap(windows: Bool, controls: Bool) {
+        configuredAutoSnapWindows = windows
+        configuredAutoSnapControls = controls
+        autoSnapWindowEnabled = windows
+        autoSnapControlEnabled = controls
+    }
+
     /// 本次截图临时开关自动识别（不改设置），其他屏幕同步
     private func toggleAutoSnapForSession() {
         setAutoSnapEnabled(!autoSnapEnabled)
@@ -239,13 +246,18 @@ extension OverlayView {
     }
 
     func setAutoSnapEnabled(_ on: Bool) {
-        guard autoSnapEnabled != on else { return }
-        autoSnapEnabled = on
-        if on {
-            if selection == nil { refreshAutoSnapAtCurrentMouse() }
-        } else {
+        let configuredOn = configuredAutoSnapWindows || configuredAutoSnapControls
+        let nextWindows = on && (configuredOn ? configuredAutoSnapWindows : true)
+        let nextControls = on && (configuredOn ? configuredAutoSnapControls : true)
+        guard autoSnapWindowEnabled != nextWindows || autoSnapControlEnabled != nextControls else { return }
+        let previousTargets = autoSnapTargets
+        autoSnapWindowEnabled = nextWindows
+        autoSnapControlEnabled = nextControls
+        if !autoSnapEnabled {
             autoSnap.clearTargets()
             syncGPUChromeLayers()
+        } else if autoSnapTargets != previousTargets, selection == nil {
+            refreshAutoSnapAtCurrentMouse()
         }
         syncShortcutTipsView()
     }
