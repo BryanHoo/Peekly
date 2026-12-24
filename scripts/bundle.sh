@@ -66,7 +66,19 @@ swiftc -O -package-name MSnip -parse-as-library \
     scripts/pack-localizations.swift Sources/MSnipTests/LocalizationScanner.swift \
     Sources/MSnipCore/{Localization,CompactSort,IndexedStrings}.swift -o "$PACK_DIR/pack-localizations"
 "$PACK_DIR/pack-localizations" "$PACK_DIR"
-cp Package.swift "$PACK_DIR/"
+# 只在临时副本里合并应用和核心库，让发布构建能裁剪未使用的公开符号。
+find "$PACK_DIR/Sources/MSnip" -name '*.swift' -exec sed -i '' '/^import MSnipCore$/d' {} +
+cat Package.swift - > "$PACK_DIR/Package.swift" <<'SWIFT'
+let app = package.targets.first { $0.name == "MSnip" }!
+let core = package.targets.first { $0.name == "MSnipCore" }!
+app.path = "Sources"
+app.sources = ["MSnip", "MSnipCore"]
+app.exclude = ["MSnipTests"]
+app.dependencies = []
+app.linkerSettings = (app.linkerSettings ?? []) + (core.linkerSettings ?? [])
+package.products.removeAll { $0.name != "MSnip" }
+package.targets = [app]
+SWIFT
 mkdir "$PACK_DIR/scripts"
 cp -R scripts/longshot-replay "$PACK_DIR/scripts/"
 
