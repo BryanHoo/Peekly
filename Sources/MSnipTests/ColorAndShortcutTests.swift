@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+import ImageIO
 import MSnipCore
 
 func testColorSamplingAndRoundedBake() {
@@ -478,4 +479,141 @@ func testInputReplacementCore() {
           "密码框 role 必须命中受保护判定")
     check(InputReplacementFailure.translationFailed("secret").logTag == "translationFailed",
           "失败日志标签不应泄露具体错误正文")
+}
+
+func testCaptureColorSpaceNormalizationAndSampling() {
+    let srgb = CGColorSpace(name: CGColorSpace.sRGB)!
+    let p3 = CGColorSpace(name: CGColorSpace.displayP3)!
+    let deviceRGB = CGColorSpaceCreateDeviceRGB()
+    let bt2020SRGB = CGColorSpace(name: CGColorSpace.itur_2020_sRGBGamma)!
+    let adobeRGB = CGColorSpace(name: CGColorSpace.adobeRGB1998)!
+
+    // 模拟 MacBook 内置 Color LCD：name == nil 但三原色与白点等价 Display P3（gamma 2.2）
+    var wp: [CGFloat] = [0.9504559271, 1.0, 1.0890577508]
+    var p3Gamma: [CGFloat] = [2.2, 2.2, 2.2]
+    var p3Mat: [CGFloat] = [
+        0.4865709486, 0.2289745641, 0.0,
+        0.2656676932, 0.6917385218, 0.0451133819,
+        0.1982172852, 0.0792869141, 1.0439443689
+    ]
+    let namelessP3 = CGColorSpace(calibratedRGBWhitePoint: &wp, blackPoint: nil, gamma: &p3Gamma, matrix: &p3Mat)!
+    check(namelessP3.name == nil, "测试夹具 namelessP3 应模拟无名显示器配置文件")
+
+    // 模拟 gamma 偏离的自定义显示器 ICC（gamma 1.8，即使原色接近 P3 也不应误判为标准 Display P3）
+    var customGamma: [CGFloat] = [1.8, 1.8, 1.8]
+    var srgbMat: [CGFloat] = [
+        0.4124564, 0.2126729, 0.0193339,
+        0.3575761, 0.7151522, 0.1191920,
+        0.1804375, 0.0721750, 0.9503041
+    ]
+    let customICC = CGColorSpace(calibratedRGBWhitePoint: &wp, blackPoint: nil, gamma: &customGamma, matrix: &srgbMat)!
+    let oddGammaP3 = CGColorSpace(calibratedRGBWhitePoint: &wp, blackPoint: nil, gamma: &customGamma, matrix: &p3Mat)!
+
+    // 1) 色度学 P3 判定与抓屏目标色域分流
+    check(CaptureColorSpace.isDisplayP3Equivalent(p3), "标准 Display P3 应判定为等价 P3")
+    check(CaptureColorSpace.isDisplayP3Equivalent(namelessP3), "无名 Color LCD 等价 P3 配置文件应识别为等价 P3")
+    check(!CaptureColorSpace.isDisplayP3Equivalent(srgb), "sRGB 不应误判为 P3")
+    check(!CaptureColorSpace.isDisplayP3Equivalent(deviceRGB), "DeviceRGB 不应误判为 P3")
+    check(!CaptureColorSpace.isDisplayP3Equivalent(bt2020SRGB), "外接 HDR BT.2020 不应误判为 P3")
+    check(!CaptureColorSpace.isDisplayP3Equivalent(adobeRGB), "AdobeRGB 不应误判为 P3")
+    check(!CaptureColorSpace.isDisplayP3Equivalent(customICC), "自定义 gamma 1.8 显示器 ICC 不应误判为 P3")
+    check(!CaptureColorSpace.isDisplayP3Equivalent(oddGammaP3), "gamma 异常偏离的 P3 配置文件不应误判为标准 Display P3")
+    check(!CaptureColorSpace.isDisplayP3Equivalent(CGColorSpaceCreateDeviceGray()), "灰度色域不应误判为 P3")
+    check(!CaptureColorSpace.isDisplayP3Equivalent(nil), "nil 色域不应误判为 P3")
+
+    check(CFEqual(CaptureColorSpace.preferredCaptureColorSpaceName(for: p3), CGColorSpace.displayP3), "P3 屏应请求 displayP3")
+    check(CFEqual(CaptureColorSpace.preferredCaptureColorSpaceName(for: namelessP3), CGColorSpace.displayP3), "无名 P3 屏应请求 displayP3")
+    check(CFEqual(CaptureColorSpace.preferredCaptureColorSpaceName(for: p3, forceSRGB: true), CGColorSpace.sRGB), "forceSRGB 开启时 P3 屏也应请求 sRGB")
+    check(CFEqual(CaptureColorSpace.preferredCaptureColorSpaceName(for: bt2020SRGB), CGColorSpace.sRGB), "BT.2020 屏应请求 sRGB 杜绝偏色")
+    check(CFEqual(CaptureColorSpace.preferredCaptureColorSpaceName(for: customICC), CGColorSpace.sRGB), "自定义外接屏 ICC 应请求 sRGB")
+    check(CFEqual(CaptureColorSpace.preferredCaptureColorSpaceName(for: nil), CGColorSpace.sRGB), "缺失屏幕色域时应兜底请求 sRGB")
+
+    // 2) 复现 #77：BT.2020 (sRGB Gamma) 像素 (84, 128, 65) 经归一化应精确还原为 GitHub 绿 sRGB (34, 133, 53) 且 PNG 正确带 sRGB 标记
+    func makeSolidImage(space: CGColorSpace, rawBytes: (UInt8, UInt8, UInt8)) -> CGImage {
+        var bytes = [UInt8](repeating: 255, count: 16 * 16 * 4)
+        for i in stride(from: 0, to: bytes.count, by: 4) {
+            bytes[i] = rawBytes.0; bytes[i + 1] = rawBytes.1; bytes[i + 2] = rawBytes.2; bytes[i + 3] = 255
+        }
+        let prov = CGDataProvider(data: Data(bytes) as CFData)!
+        return CGImage(
+            width: 16, height: 16, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: 16 * 4,
+            space: space, bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
+            provider: prov, decode: nil, shouldInterpolate: false, intent: .defaultIntent
+        )!
+    }
+
+    let bt2020Img = makeSolidImage(space: bt2020SRGB, rawBytes: (84, 128, 65))
+    let fixedBT2020 = CaptureColorSpace.normalizedCapturedImage(bt2020Img)
+    check(fixedBT2020.colorSpace?.name == CGColorSpace.sRGB, "BT.2020 抓图归一化后应转为标准 sRGB")
+    let fixedPx = PixelSampler(cgImage: fixedBT2020).sampleRGB(px: 8, py: 8)
+    check(abs(fixedPx.0 - 34) <= 1 && abs(fixedPx.1 - 133) <= 1 && abs(fixedPx.2 - 53) <= 1,
+          "BT.2020 (84,128,65) 归一化到 sRGB 后应还原为 (34,133,53)，实际: \(fixedPx)")
+    if let png = CaptureImageExporter.encode(cgImage: fixedBT2020, scaleFactor: 2.0, format: .png),
+       let src = CGImageSourceCreateWithData(png as CFData, nil),
+       let decoded = CGImageSourceCreateImageAtIndex(src, 0, nil) {
+        check(decoded.colorSpace?.name == CGColorSpace.sRGB, "归一化后的 PNG 解码色域应为标准 sRGB")
+    } else {
+        check(false, "归一化后的图像应能正常编码为 PNG")
+    }
+
+    // 3) 自定义 gamma 1.8 ICC 必须真正转换像素值（而非只改色域标签）；sRGB / Display P3 / 无名 P3 / DeviceRGB 应零拷贝透传
+    let customImg = makeSolidImage(space: customICC, rawBytes: (128, 64, 32))
+    let convertedCustom = CaptureColorSpace.normalizedCapturedImage(customImg)
+    check(convertedCustom.colorSpace?.name == CGColorSpace.sRGB, "自定义 ICC 抓图应归一化到 sRGB")
+    let convPx = PixelSampler(cgImage: convertedCustom).sampleRGB(px: 8, py: 8)
+    check(abs(convPx.0 - 128) >= 10, "自定义 gamma 1.8 ICC 必须真实转换像素值而非仅改标签，实际 R=\(convPx.0)")
+
+    let srgbImg = makeSolidImage(space: srgb, rawBytes: (34, 133, 53))
+    check(CaptureColorSpace.normalizedCapturedImage(srgbImg) === srgbImg, "标准 sRGB 抓图应零拷贝直接透传")
+
+    let p3Img = makeSolidImage(space: p3, rawBytes: (66, 131, 63))
+    check(CaptureColorSpace.normalizedCapturedImage(p3Img) === p3Img, "标准 Display P3 抓图应默认零拷贝保留广色域")
+    let forcedP3 = CaptureColorSpace.normalizedCapturedImage(p3Img, forceSRGB: true)
+    check(forcedP3.colorSpace?.name == CGColorSpace.sRGB, "forceSRGB 开启时 Display P3 应转为 sRGB")
+
+    let namelessP3Img = makeSolidImage(space: namelessP3, rawBytes: (66, 131, 63))
+    check(CaptureColorSpace.normalizedCapturedImage(namelessP3Img) === namelessP3Img, "无名 P3 屏抓图应默认零拷贝保留")
+
+    let devImg = makeSolidImage(space: deviceRGB, rawBytes: (80, 120, 60))
+    check(CaptureColorSpace.normalizedCapturedImage(devImg) === devImg, "DeviceRGB 不得盲猜源色域做二次转换")
+
+    // 3b) 16-bit 高 bit BT.2020 抓图在回退路径上也应归一化为 8-bit sRGB，避免 HDR 宽色域直接漏出
+    var words = [UInt16](repeating: 65535, count: 8 * 8 * 4)
+    for i in stride(from: 0, to: words.count, by: 4) {
+        words[i] = UInt16(84) * 257; words[i + 1] = UInt16(128) * 257; words[i + 2] = UInt16(65) * 257; words[i + 3] = 65535
+    }
+    let prov16 = CGDataProvider(data: words.withUnsafeBytes { Data($0) } as CFData)!
+    let bt16 = CGImage(
+        width: 8, height: 8, bitsPerComponent: 16, bitsPerPixel: 64, bytesPerRow: 8 * 8,
+        space: bt2020SRGB, bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder16Little.rawValue),
+        provider: prov16, decode: nil, shouldInterpolate: false, intent: .defaultIntent
+    )!
+    let fixedBT16 = CaptureColorSpace.normalizedCapturedImage(bt16)
+    let fixed16Px = PixelSampler(cgImage: fixedBT16).sampleRGB(px: 4, py: 4)
+    check(fixedBT16.bitsPerComponent == 8 && fixedBT16.colorSpace?.name == CGColorSpace.sRGB
+          && abs(fixed16Px.0 - 34) <= 1 && abs(fixed16Px.1 - 133) <= 1 && abs(fixed16Px.2 - 53) <= 1,
+          "16-bit BT.2020 抓图应归一化为 8-bit sRGB (34,133,53)，实际: bpc=\(fixedBT16.bitsPerComponent) px=\(fixed16Px)")
+
+    // 4) 放大镜取色：Display P3 / BT.2020 底图经 sampleSRGB 必须输出准确的标准 sRGB 色值，同时 sampleRGB 保持原始像素供马赛克/放大片使用
+    let p3Sampler = PixelSampler(cgImage: p3Img)
+    let rawP3 = p3Sampler.sampleRGB(px: 8, py: 8)
+    let pickedP3 = p3Sampler.sampleSRGB(px: 8, py: 8)
+    check(rawP3 == (66, 131, 63), "sampleRGB 应保持底图原色域原始字节 (66,131,63)")
+    check(abs(Int(pickedP3.r) - 34) <= 1 && abs(Int(pickedP3.g) - 133) <= 1 && abs(Int(pickedP3.b) - 53) <= 1,
+          "Display P3 屏吸管 sampleSRGB 应换算为标准 sRGB (34,133,53)，实际: \(pickedP3.formatted(as: .rgb))")
+
+    let btSampler = PixelSampler(cgImage: bt2020Img)
+    let pickedBT = btSampler.sampleSRGB(px: 8, py: 8)
+    check(abs(Int(pickedBT.r) - 34) <= 1 && abs(Int(pickedBT.g) - 133) <= 1 && abs(Int(pickedBT.b) - 53) <= 1,
+          "BT.2020 底图 sampleSRGB 应换算为标准 sRGB (34,133,53)，实际: \(pickedBT.formatted(as: .rgb))")
+
+    let srgbPicked = PixelSampler(cgImage: srgbImg).sampleSRGB(px: 8, py: 8)
+    check(srgbPicked == RGBAColor(34, 133, 53), "sRGB 底图 sampleSRGB 应逐值精确返回原色")
+
+    // 5) 诊断标签安全无反射
+    check(CaptureColorSpace.diagnosticTag(for: srgb) == (CGColorSpace.sRGB as String), "sRGB 诊断标签应返回标准名")
+    check(CaptureColorSpace.diagnosticTag(for: deviceRGB) == "kCGColorSpaceDeviceRGB", "DeviceRGB 诊断标签应明确标识")
+    check(CaptureColorSpace.diagnosticTag(for: namelessP3) == "custom-P3", "无名 P3 诊断标签应标识为 custom-P3")
+    check(CaptureColorSpace.diagnosticTag(for: customICC) == "custom-RGB", "自定义 ICC 诊断标签应标识为 custom-RGB")
+    check(CaptureColorSpace.diagnosticTag(for: nil) == "none", "nil 色域诊断标签应为 none")
 }

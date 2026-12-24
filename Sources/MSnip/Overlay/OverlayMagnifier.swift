@@ -379,8 +379,7 @@ extension OverlayView {
         guard let pt = lastMousePoint else { return nil }
         let px = min(max(0, Int((pt.x * snapshot.scaleFactor).rounded(.down))), max(0, snapshot.sampler.width - 1))
         let py = min(max(0, Int((pt.y * snapshot.scaleFactor).rounded(.down))), max(0, snapshot.sampler.height - 1))
-        let (r, g, b) = snapshot.sampler.sampleRGB(px: px, py: py)
-        return (px, py, RGBAColor(UInt8(r), UInt8(g), UInt8(b)))
+        return (px, py, snapshot.sampler.sampleSRGB(px: px, py: py))
     }
 
     func formattedCoordinateAtCursor(px: Int, py: Int) -> (tag: String, text: String, copyValue: String) {

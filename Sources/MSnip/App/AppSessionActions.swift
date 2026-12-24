@@ -604,7 +604,8 @@ extension AppController {
             guard let winImg = await ScreenCapturer.captureIsolatedWindow(
                 windowID: windowID,
                 scaleFactor: scale,
-                backdropStyle: backdrop
+                backdropStyle: backdrop,
+                screen: screen
             ) else {
                 ToastHUD.show(message: L("抓取独立窗口失败，请确认屏幕录制权限已开启"))
                 return

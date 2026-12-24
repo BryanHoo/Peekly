@@ -424,10 +424,13 @@ private enum InPlaceTranslateRenderer {
             let lineHPx = max(12, blk.avgLineHeight * H)
             var rect = sourceRects[i]
 
-            // 采样外沿 8 点中位底色，抗文字边缘色污染，自动决定深/浅对比字色
+            // 采样外沿 8 点中位底色，按底图色域构造填色，避免 Display P3 底图按 sRGB 误解导致底色块偏鲜
             let bgRGB = samplePerimeterColor(sampler: sampler, rectBottomLeft: rect, imgW: w, imgH: h)
             let luma = (bgRGB.0 * 299 + bgRGB.1 * 587 + bgRGB.2 * 114) / 1000
             let bgColor = CGColor(
+                colorSpace: cs,
+                components: [CGFloat(bgRGB.0) / 255.0, CGFloat(bgRGB.1) / 255.0, CGFloat(bgRGB.2) / 255.0, 1.0]
+            ) ?? CGColor(
                 srgbRed: CGFloat(bgRGB.0) / 255.0,
                 green: CGFloat(bgRGB.1) / 255.0,
                 blue: CGFloat(bgRGB.2) / 255.0,

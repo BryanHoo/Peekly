@@ -72,8 +72,8 @@ final class ScreenSnapshot: @unchecked Sendable {
 }
 
 /// 跨 macOS 版本极速零色差屏幕抓取引擎：
-/// - 缓存显示器 `SCContentFilter` 免除每次热键枚举窗口 IPC（延迟立降 50%），保留显示器原生 ICC 色彩空间实现 100% 原图零色差；
-/// - 显示器热插拔或分辨率变化时自动失效重建缓存。
+/// - 缓存显示器 `SCContentFilter` 与目标标准色域（等价 Display P3 屏保留 `.displayP3`，外接 HDR / 自定义 ICC 屏自动归一化为 `.sRGB`）；
+/// - 显示器热插拔、分辨率或色彩配置文件变化时自动失效重建缓存。
 enum ScreenCapturer {
     @MainActor static var runtimeVerifiedAccess = false {
         didSet { if runtimeVerifiedAccess && !oldValue { hasTCCRecord = true } }
@@ -111,6 +111,7 @@ enum ScreenCapturer {
     }
 
     @MainActor private static var cachedDisplayFilters: [CGDirectDisplayID: AnyObject] = [:]
+    @MainActor private static var cachedCaptureColorSpaceNames: [CGDirectDisplayID: (space: CGColorSpace, name: CFString)] = [:]
     @MainActor private static var screenObserverRegistered = false
 
     @MainActor
@@ -122,8 +123,43 @@ enum ScreenCapturer {
             object: nil,
             queue: .main
         ) { _ in
-            MainActor.assumeIsolated { cachedDisplayFilters.removeAll() }
+            MainActor.assumeIsolated {
+                cachedDisplayFilters.removeAll()
+                cachedCaptureColorSpaceNames.removeAll()
+            }
         }
+    }
+
+    /// 按显示器缓存标准抓取色域（等价 Display P3 屏保留 `.displayP3`，自定义 ICC / 外接 HDR BT.2020 等一律请求 `.sRGB`）；
+    /// 每次用 `CFEqual` 核对当前显示器色域引用，只改 ICC 或开关 HDR 未触发屏幕参数通知时也不会命中过期缓存。
+    @MainActor
+    static func captureColorSpaceName(for screen: NSScreen, displayID: CGDirectDisplayID? = nil) -> CFString {
+        registerScreenObserverIfNeeded()
+        let id = displayID ?? screenDisplayID(screen)
+        let displayCS = screen.colorSpace?.cgColorSpace ?? id.map { CGDisplayCopyColorSpace($0) }
+        if let id, let displayCS, let hit = cachedCaptureColorSpaceNames[id], CFEqual(hit.space, displayCS) {
+            return hit.name
+        }
+        let chosen = CaptureColorSpace.preferredCaptureColorSpaceName(for: displayCS)
+        if let id, let displayCS { cachedCaptureColorSpaceNames[id] = (displayCS, chosen) }
+        return chosen
+    }
+
+    private static func normalizeCapturedFrame(
+        _ image: CGImage,
+        expectedName: CFString?,
+        displayColorSpace: CGColorSpace?
+    ) -> CGImage {
+        if let expectedName {
+            let actualName = image.colorSpace?.name
+            if actualName == nil || !CFEqual(actualName!, expectedName) {
+                MSnipLog.warning(
+                    .capture,
+                    "Captured colorSpace mismatch requested=\(expectedName as String) actual=\(CaptureColorSpace.diagnosticTag(for: image.colorSpace)) display=\(CaptureColorSpace.diagnosticTag(for: displayColorSpace))"
+                )
+            }
+        }
+        return CaptureColorSpace.normalizedCapturedImage(image)
     }
 
     /// 检查屏幕录制权限：优先走 0 开销的 `CGPreflightScreenCaptureAccess()`；
@@ -214,82 +250,83 @@ enum ScreenCapturer {
         return out
     }
 
+    private struct DisplayCaptureSpec: @unchecked Sendable {
+        let index: Int
+        let displayID: CGDirectDisplayID
+        let filter: SCContentFilter
+        let cfg: SCStreamConfiguration
+        let expectedColorSpaceName: CFString
+        let displayColorSpace: CGColorSpace?
+    }
+
+    @inline(never)
+    private static func captureDisplayBatch(_ batch: [DisplayCaptureSpec]) async -> [(Int, CGDirectDisplayID, CGImage)] {
+        if batch.count == 1, let s = batch.first {
+            do {
+                let raw = try await SCScreenshotManager.captureImage(contentFilter: s.filter, configuration: s.cfg)
+                let img = normalizeCapturedFrame(raw, expectedName: s.expectedColorSpaceName, displayColorSpace: s.displayColorSpace)
+                return [(s.index, s.displayID, img)]
+            } catch {
+                MSnipLog.warning(.capture, "SCScreenshotManager capture failed", error: error)
+                return []
+            }
+        }
+        return await withTaskGroup(of: (Int, CGDirectDisplayID, CGImage)?.self) { group in
+            for s in batch {
+                group.addTask {
+                    guard let raw = try? await SCScreenshotManager.captureImage(contentFilter: s.filter, configuration: s.cfg) else {
+                        return nil
+                    }
+                    let img = normalizeCapturedFrame(raw, expectedName: s.expectedColorSpaceName, displayColorSpace: s.displayColorSpace)
+                    return (s.index, s.displayID, img)
+                }
+            }
+            var out: [(Int, CGDirectDisplayID, CGImage)] = []
+            for await item in group { if let item { out.append(item) } }
+            return out
+        }
+    }
+
     @MainActor
     private static func captureViaScreenCaptureKit(screens: [NSScreen]) async -> [ScreenSnapshot]? {
         guard let filterMap = await ensureDisplayFilters(for: screens) else { return nil }
 
-        struct CaptureSpec: @unchecked Sendable {
-            let index: Int
-            let displayID: CGDirectDisplayID
-            let filter: SCContentFilter
-            let cfg: SCStreamConfiguration
-        }
-
-        var specs: [CaptureSpec] = []
+        var specs: [DisplayCaptureSpec] = []
         for (idx, screen) in screens.enumerated() {
             guard let id = screenDisplayID(screen), let filter = filterMap[id] else { continue }
             let cfg = SCStreamConfiguration()
             let scale = screen.backingScaleFactor
+            let displayCS = screen.colorSpace?.cgColorSpace ?? CGDisplayCopyColorSpace(id)
+            let targetCS = captureColorSpaceName(for: screen, displayID: id)
             cfg.width = Int((screen.frame.width * scale).rounded())
             cfg.height = Int((screen.frame.height * scale).rounded())
             cfg.pixelFormat = kCVPixelFormatType_32BGRA
+            cfg.colorSpaceName = targetCS
             cfg.showsCursor = false
             cfg.capturesAudio = false
-            // macOS 26/27 整屏抓取也受单窗口阴影开关影响，独立窗口仍采用自己的透明投影。
+            // macOS 26/27 上 SCScreenshotManager.captureImage 对整屏 filter 也会误读默认 true 的 ignoreShadowsSingleWindow，导致窗口系统阴影丢失
             cfg.ignoreShadowsDisplay = false
             cfg.ignoreShadowsSingleWindow = false
-            specs.append(CaptureSpec(index: idx, displayID: id, filter: filter, cfg: cfg))
+            specs.append(DisplayCaptureSpec(index: idx, displayID: id, filter: filter, cfg: cfg, expectedColorSpaceName: targetCS, displayColorSpace: displayCS))
         }
         guard !specs.isEmpty else { return nil }
 
-        if specs.count == 1 {
-            let s = specs[0]
-            do {
-                let img = try await SCScreenshotManager.captureImage(contentFilter: s.filter, configuration: s.cfg)
-                return [ScreenSnapshot(screen: screens[s.index], displayID: s.displayID, cgImage: img)]
-            } catch {
-                MSnipLog.warning(.capture, "SCScreenshotManager capture failed; retrying with fresh filters", error: error)
-            }
-            // 若旧缓存 filter 因显示器状态变更失效，清理重试一次
-            cachedDisplayFilters.removeAll()
-            guard let fresh = await ensureDisplayFilters(for: screens), let f2 = fresh[s.displayID] else { return nil }
-            do {
-                let img2 = try await SCScreenshotManager.captureImage(contentFilter: f2, configuration: s.cfg)
-                return [ScreenSnapshot(screen: screens[s.index], displayID: s.displayID, cgImage: img2)]
-            } catch {
-                MSnipLog.error(.capture, "SCScreenshotManager retry failed", error: error)
-                return nil
-            }
-        }
-
-        let captureBatch: ([CaptureSpec]) async -> [(Int, CGDirectDisplayID, CGImage)] = { batch in
-            await withTaskGroup(of: (Int, CGDirectDisplayID, CGImage)?.self) { group in
-                for s in batch {
-                    group.addTask {
-                        guard let img = try? await SCScreenshotManager.captureImage(contentFilter: s.filter, configuration: s.cfg) else {
-                            return nil
-                        }
-                        return (s.index, s.displayID, img)
-                    }
-                }
-                var out: [(Int, CGDirectDisplayID, CGImage)] = []
-                for await item in group { if let item { out.append(item) } }
-                return out
-            }
-        }
-        var capturedPairs = await captureBatch(specs)
+        var capturedPairs = await captureDisplayBatch(specs)
         if capturedPairs.count < specs.count {
-            MSnipLog.warning(.capture, "Multi-display capture got \(capturedPairs.count)/\(specs.count) displays; retrying with fresh filters")
+            MSnipLog.warning(.capture, "Display capture got \(capturedPairs.count)/\(specs.count) displays; retrying with fresh filters")
             cachedDisplayFilters.removeAll()
             if let fresh = await ensureDisplayFilters(for: screens) {
-                let refreshedSpecs = specs.compactMap { s -> CaptureSpec? in
+                let refreshedSpecs = specs.compactMap { s -> DisplayCaptureSpec? in
                     guard let f = fresh[s.displayID] else { return nil }
-                    return CaptureSpec(index: s.index, displayID: s.displayID, filter: f, cfg: s.cfg)
+                    return DisplayCaptureSpec(index: s.index, displayID: s.displayID, filter: f, cfg: s.cfg, expectedColorSpaceName: s.expectedColorSpaceName, displayColorSpace: s.displayColorSpace)
                 }
-                if !refreshedSpecs.isEmpty { capturedPairs = await captureBatch(refreshedSpecs) }
+                if !refreshedSpecs.isEmpty { capturedPairs = await captureDisplayBatch(refreshedSpecs) }
             }
         }
-        return capturedPairs.compactSorted { $0.0 < $1.0 }.map { ScreenSnapshot(screen: screens[$0.0], displayID: $0.1, cgImage: $0.2) }
+        guard !capturedPairs.isEmpty else { return nil }
+        return capturedPairs.compactSorted { $0.0 < $1.0 }.map { idx, dispID, img in
+            ScreenSnapshot(screen: screens[idx], displayID: dispID, cgImage: img)
+        }
     }
 
     @MainActor
@@ -298,7 +335,8 @@ enum ScreenCapturer {
         guard let sym = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGDisplayCreateImage") else { return [] }
         let createImage = unsafeBitCast(sym, to: LegacyCaptureFn.self)
         return screens.compactMap { screen in
-            guard let id = screenDisplayID(screen), let img = createImage(id)?.takeRetainedValue() else { return nil }
+            guard let id = screenDisplayID(screen), let raw = createImage(id)?.takeRetainedValue() else { return nil }
+            let img = CaptureColorSpace.normalizedCapturedImage(raw)
             return ScreenSnapshot(screen: screen, displayID: id, cgImage: img)
         }
     }
@@ -312,9 +350,12 @@ enum ScreenCapturer {
     static func captureIsolatedWindow(
         windowID: CGWindowID,
         scaleFactor: CGFloat,
-        backdropStyle: BackdropStyle = .none
+        backdropStyle: BackdropStyle = .none,
+        screen: NSScreen? = nil
     ) async -> CGImage? {
         let scale = max(1.0, scaleFactor)
+        let targetScreen = screen ?? NSScreen.main ?? NSScreen.screens.first
+        let targetCS = targetScreen.map { captureColorSpaceName(for: $0) } ?? CGColorSpace.sRGB
         if let content = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true),
            let scWin = content.windows.first(where: { $0.windowID == windowID }) {
             let filter = SCContentFilter(desktopIndependentWindow: scWin)
@@ -322,6 +363,7 @@ enum ScreenCapturer {
             cfg.width = max(16, Int((scWin.frame.width * scale).rounded()))
             cfg.height = max(16, Int((scWin.frame.height * scale).rounded()))
             cfg.pixelFormat = kCVPixelFormatType_32BGRA
+            cfg.colorSpaceName = targetCS
             cfg.showsCursor = false
             cfg.capturesAudio = false
             cfg.shouldBeOpaque = false
@@ -329,10 +371,15 @@ enum ScreenCapturer {
             cfg.ignoreShadowsSingleWindow = true
 
             if let rawWin = try? await SCScreenshotManager.captureImage(contentFilter: filter, configuration: cfg) {
+                let normalized = normalizeCapturedFrame(
+                    rawWin,
+                    expectedName: targetCS,
+                    displayColorSpace: targetScreen?.colorSpace?.cgColorSpace
+                )
                 if backdropStyle != .none {
-                    return BackdropBeautifier.apply(to: rawWin, style: backdropStyle, imageScale: scale, innerCornerRadiusPt: 12)
+                    return BackdropBeautifier.apply(to: normalized, style: backdropStyle, imageScale: scale, innerCornerRadiusPt: 12)
                 }
-                return BackdropBeautifier.applyTransparentWindowShadow(to: rawWin, imageScale: scale)
+                return BackdropBeautifier.applyTransparentWindowShadow(to: normalized, imageScale: scale)
             }
         }
 
@@ -342,10 +389,11 @@ enum ScreenCapturer {
         let listOpt = CGWindowListOption.optionIncludingWindow.rawValue
         let imgOpt: UInt32 = (backdropStyle != .none) ? CGWindowImageOption.boundsIgnoreFraming.rawValue : 0
         guard let raw = fn(.null, listOpt, windowID, imgOpt)?.takeRetainedValue() else { return nil }
+        let normalized = CaptureColorSpace.normalizedCapturedImage(raw)
         if backdropStyle != .none {
-            return BackdropBeautifier.apply(to: raw, style: backdropStyle, imageScale: scale, innerCornerRadiusPt: 12)
+            return BackdropBeautifier.apply(to: normalized, style: backdropStyle, imageScale: scale, innerCornerRadiusPt: 12)
         }
-        return raw
+        return normalized
     }
 }
 
@@ -415,7 +463,7 @@ final class RegionStreamSampler {
 
                 let cfg = SCStreamConfiguration()
                 if losslessBGRA {
-                    // 长截图模式：严格对齐物理整数像素并使用无损 32BGRA + 显示器原生 ICC，杜绝二次缩放与色差
+                    // 长截图模式：严格对齐物理整数像素并使用无损 32BGRA + 与整屏抓拍一致的标准色域（P3 或 sRGB），杜绝二次缩放与色差
                     let pxX = round(clampedRect.minX * scale)
                     let pxY = round(clampedRect.minY * scale)
                     let pxW = max(24, Int((clampedRect.width * scale).rounded()))
@@ -429,6 +477,7 @@ final class RegionStreamSampler {
                     cfg.width = pxW
                     cfg.height = pxH
                     cfg.pixelFormat = kCVPixelFormatType_32BGRA
+                    cfg.colorSpaceName = ScreenCapturer.captureColorSpaceName(for: screen, displayID: displayID)
                     cfg.queueDepth = 4
                 } else {
                     // 视频编码模式：按清晰度预设在 GPU 采集端直接等比缩放并保持偶数像素，确保 H.264 零拷贝直通
@@ -467,6 +516,7 @@ final class RegionStreamSampler {
                 let proxy = StreamOutputProxy(
                     captureQueue: self.captureQueue,
                     cachesLastFrame: !losslessBGRA,
+                    normalizesFrames: losslessBGRA,
                     onFrame: onFrameBackground,
                     onPixelBuffer: onPixelBufferBackground,
                     onAudioSample: wantAudio ? onAudioSampleBackground : nil
@@ -524,6 +574,7 @@ final class RegionStreamSampler {
 private final class StreamOutputProxy: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sendable {
     private let captureQueue: DispatchQueue
     private let cachesLastFrame: Bool
+    private let normalizesFrames: Bool
     private let onFrame: @Sendable (CGImage) -> Void
     private let onPixelBuffer: (@Sendable (CVPixelBuffer) -> Void)?
     private let onAudioSample: (@Sendable (CMSampleBuffer) -> Void)?
@@ -536,12 +587,14 @@ private final class StreamOutputProxy: NSObject, SCStreamOutput, SCStreamDelegat
     init(
         captureQueue: DispatchQueue,
         cachesLastFrame: Bool,
+        normalizesFrames: Bool = false,
         onFrame: @escaping @Sendable (CGImage) -> Void,
         onPixelBuffer: (@Sendable (CVPixelBuffer) -> Void)?,
         onAudioSample: (@Sendable (CMSampleBuffer) -> Void)?
     ) {
         self.captureQueue = captureQueue
         self.cachesLastFrame = cachesLastFrame
+        self.normalizesFrames = normalizesFrames
         self.onFrame = onFrame
         self.onPixelBuffer = onPixelBuffer
         self.onAudioSample = onAudioSample
@@ -617,7 +670,7 @@ private final class StreamOutputProxy: NSObject, SCStreamOutput, SCStreamDelegat
         var cgImage: CGImage?
         let err = VTCreateCGImageFromCVPixelBuffer(pixelBuffer, options: nil, imageOut: &cgImage)
         if err == noErr, let img = cgImage {
-            onFrame(img)
+            onFrame(normalizesFrames ? CaptureColorSpace.normalizedCapturedImage(img) : img)
         }
     }
 }

@@ -194,3 +194,142 @@ public extension RGBAColor {
         return ctx.makeImage()
     }
 }
+
+// MARK: - 屏幕抓取色彩空间分流与归一化
+
+/// 屏幕抓取色彩空间分流与归一化（纯函数，100% 可单测）：
+/// - 色度学等价 Display P3 的屏幕（含 `name == nil` 的 MacBook 内置 `Color LCD`）显式请求 `CGColorSpace.displayP3`；
+/// - 其余屏幕（外接 HDR / BT.2020、厂商自定义 ICC、AdobeRGB、sRGB）显式请求 `CGColorSpace.sRGB`，
+///   避免 `SCStreamConfiguration.colorSpaceName` 留空时吐出宽色域原始像素却丢失 ICC 标签导致严重偏色；
+/// - 兜底路径拿到的 8-bit 非标自定义 ICC 抓图做真实像素矩阵转换到 `sRGB`，保留标准 `sRGB` / `Display P3` / `DeviceRGB`（不盲猜二次转换）。
+public enum CaptureColorSpace {
+    private static let displayP3: CGColorSpace? = CGColorSpace(name: CGColorSpace.displayP3)
+    private static let extendedLinearSRGB: CGColorSpace? = CGColorSpace(name: CGColorSpace.extendedLinearSRGB)
+    private static let deviceRGB: CGColorSpace = CGColorSpaceCreateDeviceRGB()
+
+    /// 通过三原色、白点与中灰在 `extendedLinearSRGB` 下的色度学比对，判断任意 RGB 色彩空间（含无名 `Color LCD`）是否等价 Display P3。
+    public static func isDisplayP3Equivalent(_ space: CGColorSpace?) -> Bool {
+        guard let space, space.model == .rgb, let p3 = displayP3 else { return false }
+        if CFEqual(space, p3) { return true }
+        if CFEqual(space, ColorSpaces.sRGB) || CFEqual(space, deviceRGB) { return false }
+        guard let ref = extendedLinearSRGB else { return false }
+        let probes: [(CGFloat, CGFloat, CGFloat)] = [
+            (1, 0, 0), (0, 1, 0), (0, 0, 1), (1, 1, 1), (0.5, 0.5, 0.5)
+        ]
+        for (r, g, b) in probes {
+            guard let actual = CGColor(colorSpace: space, components: [r, g, b, 1])?
+                    .converted(to: ref, intent: .relativeColorimetric, options: nil)?.components,
+                  let expected = CGColor(colorSpace: p3, components: [r, g, b, 1])?
+                    .converted(to: ref, intent: .relativeColorimetric, options: nil)?.components,
+                  actual.count >= 3, expected.count >= 3 else {
+                return false
+            }
+            if abs(actual[0] - expected[0]) >= 0.01
+                || abs(actual[1] - expected[1]) >= 0.01
+                || abs(actual[2] - expected[2]) >= 0.01 {
+                return false
+            }
+        }
+        return true
+    }
+
+    /// 供 `SCStreamConfiguration.colorSpaceName` 使用：永远返回显式标准命名色域，绝不留空。
+    /// 预留 `forceSRGB` 参数便于后续按需挂载用户开关。
+    public static func preferredCaptureColorSpaceName(
+        for displayColorSpace: CGColorSpace?,
+        forceSRGB: Bool = false
+    ) -> CFString {
+        if !forceSRGB, isDisplayP3Equivalent(displayColorSpace) {
+            return CGColorSpace.displayP3
+        }
+        return CGColorSpace.sRGB
+    }
+
+    /// 仅用于抓屏回退路径（如 `CGDisplayCreateImage` / `CGWindowListCreateImage` 或系统未遵从 `colorSpaceName`）的像素级归一化：
+    /// - 8-bit 标准 `sRGB`、等价 `Display P3`、`DeviceRGB`（不盲猜源色域避免二次转换）以及非 RGB 图像零拷贝透传；
+    /// - 其余自定义显示器 ICC、BT.2020 或 >8-bit HDR RGB 抓图，经 `CGContext(space: sRGB)` + `.relativeColorimetric` 真实转换像素值。
+    public static func normalizedCapturedImage(_ image: CGImage, forceSRGB: Bool = false) -> CGImage {
+        guard let src = image.colorSpace,
+              src.model == .rgb else {
+            return image
+        }
+        let srgb = ColorSpaces.sRGB
+        if image.bitsPerComponent <= 8 {
+            if CFEqual(src, srgb) || CFEqual(src, deviceRGB) {
+                return image
+            }
+            if !forceSRGB, isDisplayP3Equivalent(src) {
+                return image
+            }
+        }
+        let w = image.width, h = image.height
+        guard w > 0, h > 0,
+              let ctx = CGContext(
+                  data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
+                  space: srgb, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+              ) else {
+            return image
+        }
+        ctx.interpolationQuality = .none
+        ctx.setRenderingIntent(.relativeColorimetric)
+        ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+        return ctx.makeImage() ?? image
+    }
+
+    /// 将指定色域的 8-bit 像素值换算为标准 sRGB 8-bit `RGBAColor`（供放大镜取色器在 Display P3 屏上仍输出准确网页/CSS 色值）
+    public static func toSRGBColor(r: Int, g: Int, b: Int, from sourceSpace: CGColorSpace) -> RGBAColor {
+        let cr = min(max(0, r), 255), cg = min(max(0, g), 255), cb = min(max(0, b), 255)
+        if CFEqual(sourceSpace, ColorSpaces.sRGB) || CFEqual(sourceSpace, deviceRGB) {
+            return RGBAColor(UInt8(cr), UInt8(cg), UInt8(cb))
+        }
+        // 标准 Display P3 走栈上零堆分配 3×3 线性矩阵直算（与 CoreGraphics `.relativeColorimetric` 逐值一致，~100 ns）
+        if let p3 = displayP3, CFEqual(sourceSpace, p3) {
+            let rl = srgbToLinear(Double(cr) / 255.0)
+            let gl = srgbToLinear(Double(cg) / 255.0)
+            let bl = srgbToLinear(Double(cb) / 255.0)
+            let sr =  1.2249401762805588 * rl - 0.2249401762805588 * gl
+            let sg = -0.0420569547096881 * rl + 1.0420569547096881 * gl
+            let sb = -0.0196375545903343 * rl - 0.0786360455506324 * gl + 1.0982736001409667 * bl
+            return RGBAColor(linearToSRGBByte(sr), linearToSRGBByte(sg), linearToSRGBByte(sb))
+        }
+        if let converted = CGColor(
+            colorSpace: sourceSpace,
+            components: [CGFloat(cr) / 255.0, CGFloat(cg) / 255.0, CGFloat(cb) / 255.0, 1.0]
+        )?.converted(to: ColorSpaces.sRGB, intent: .relativeColorimetric, options: nil),
+           let comps = converted.components, comps.count >= 3 {
+            return RGBAColor(
+                UInt8(min(255, max(0, Int((comps[0] * 255.0).rounded())))),
+                UInt8(min(255, max(0, Int((comps[1] * 255.0).rounded())))),
+                UInt8(min(255, max(0, Int((comps[2] * 255.0).rounded()))))
+            )
+        }
+        return RGBAColor(UInt8(cr), UInt8(cg), UInt8(cb))
+    }
+
+    /// 供诊断日志使用的安全色域标签（不依赖 `String(describing:)` 反射）
+    public static func diagnosticTag(for space: CGColorSpace?) -> String {
+        guard let space else { return "none" }
+        if CFEqual(space, deviceRGB) { return "kCGColorSpaceDeviceRGB" }
+        if let name = space.name as String? { return name }
+        if isDisplayP3Equivalent(space) { return "custom-P3" }
+        return space.model == .rgb ? "custom-RGB" : "model-\(space.model.rawValue)"
+    }
+
+    private static func srgbToLinear(_ u: Double) -> Double {
+        u <= 0.04045 ? (u / 12.92) : pow((u + 0.055) / 1.055, 2.4)
+    }
+
+    private static func linearToSRGBByte(_ v: Double) -> UInt8 {
+        let clamped = min(1.0, max(0.0, v))
+        let encoded = clamped <= 0.0031308 ? (12.92 * clamped) : (1.055 * pow(clamped, 1.0 / 2.4) - 0.055)
+        return UInt8(min(255, max(0, Int((encoded * 255.0).rounded()))))
+    }
+}
+
+public extension PixelSampler {
+    /// 按物理像素坐标 `(px, py)`（左上角为原点）读取标准 sRGB `RGBAColor`（供取色器在 P3 屏上保持标准 CSS/HEX 读数）
+    func sampleSRGB(px: Int, py: Int) -> RGBAColor {
+        let (r, g, b) = sampleRGB(px: px, py: py)
+        return CaptureColorSpace.toSRGBColor(r: r, g: g, b: b, from: samplingColorSpace)
+    }
+}
