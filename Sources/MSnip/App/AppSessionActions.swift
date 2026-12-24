@@ -125,6 +125,7 @@ extension AppController {
             let oldShowMenuBarIcon = self.config.showMenuBarIcon
             mutate(&self.config)
             self.config.save()
+            SmartClipboardProjectionManager.shared.filenameTemplate = self.config.filenameTemplate
             SmartClipboardProjectionManager.shared.isAdaptiveEnabled = self.config.terminalPasteAdaptEnabled
             ToastHUD.configuredDurationSeconds = self.config.toastDurationSeconds
             if self.config.showMenuBarIcon != oldShowMenuBarIcon {
@@ -506,15 +507,11 @@ extension AppController {
             runAfterStatusMenuDismissed(fromMenuClick: fromMenu) { [weak self] in self?.repeatLastCapture(nil) }
             return
         }
-        if blockCaptureForRecording() { return }
-        guard activeSession == nil, activeLongShot == nil, !isCapturing else { return }
         guard let target = OverlaySession.lastCaptureTarget else {
             startCapture()
             return
         }
-        ToastHUD.dismissImmediate()
-        if hasQuickAccessInitialized { quickAccessOverlay.dismissImmediate() }
-        isCapturing = true
+        guard beginScreenRead() else { return }
         Task { @MainActor [weak self] in
             let snap = await ScreenCapturer.captureScreen(displayID: target.displayID)
             guard let self else { return }
@@ -600,8 +597,10 @@ extension AppController {
         origin: CGPoint,
         screen: NSScreen
     ) {
+        guard beginScreenRead() else { return }
         Task { @MainActor [weak self] in
             guard let self else { return }
+            defer { self.isCapturing = false }
             guard let winImg = await ScreenCapturer.captureIsolatedWindow(
                 windowID: windowID,
                 scaleFactor: scale,
@@ -754,7 +753,7 @@ extension AppController {
     @objc func handlePinHotKey() {
         if let ls = activeLongShot, ls.pinCurrentIfPossible() { return }
         if let session = activeSession, session.pinCurrentSelectionIfPossible() { return }
-        guard activeSession == nil, activeLongShot == nil, activeRecording == nil else { return }
+        guard activeSession == nil, activeLongShot == nil, activeRecording == nil, !isCapturing else { return }
         pinManager.pinFromClipboard()
     }
 }

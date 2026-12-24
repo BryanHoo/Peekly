@@ -1,5 +1,4 @@
 import Foundation
-import Security
 
 /// 单个翻译服务实例配置档案（可同时配置多个大模型与云翻译实例并一键切换）
 public struct TranslationProviderProfile: Codable, Identifiable, Equatable, Sendable {
@@ -448,25 +447,23 @@ public struct TranslationSettingsConfig: Codable, Equatable, Sendable {
     }
 
     @discardableResult
-    public func save(to customURL: URL? = nil, secretStore: CredentialStoring? = nil) -> Bool {
-        let url = customURL ?? Self.storageURL
-        let vault = secretStore ?? (customURL == nil ? CredentialVault.shared : nil)
-        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+    public func save(to customURL: URL? = nil, secretStore: CredentialStoring? = nil,
+                     previous: Self? = nil) -> Bool {
+        let leaving = !preferKeychainStorage && (previous?.preferKeychainStorage == true || secretStore != nil)
+        let vault = secretStore ?? (customURL == nil && (preferKeychainStorage || leaving) ? CredentialVault.shared : nil)
+        var credentials = CredentialFileWrite(vault: vault, useKeychain: preferKeychainStorage, migratingOut: leaving)
         var diskCopy = self
-        var credentials = CredentialFileWrite(vault: vault, useKeychain: preferKeychainStorage)
         for i in diskCopy.profiles.indices {
-            let account = Self.keychainAccount(for: diskCopy.profiles[i].id)
-            credentials.prepare(&diskCopy.profiles[i].apiKey, account: account)
+            let id = diskCopy.profiles[i].id
+            let prior = previous?.profiles.first { $0.id == id }
+            credentials.prepare(&diskCopy.profiles[i].apiKey, account: Self.keychainAccount(for: id), previous: prior?.apiKey)
         }
-        let encoder = JSONEncoder(); encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        do {
-            try encoder.encode(diskCopy).write(to: url, options: .atomic)
-        } catch {
-            MSnipLog.error(.config, "Saving translation providers failed", error: error)
-            return false
+        if let previous, previous.preferKeychainStorage {
+            for old in previous.profiles where !profiles.contains(where: { $0.id == old.id }) {
+                credentials.remove(Self.keychainAccount(for: old.id))
+            }
         }
-        try? FileManager.default.setAttributes([.posixPermissions: NSNumber(value: Int16(0o600))], ofItemAtPath: url.path)
-        credentials.didWriteFile()
+        guard credentials.save(diskCopy, to: customURL ?? Self.storageURL) else { return false }
         if customURL == nil { UserDefaults.standard.set(preferKeychainStorage, forKey: "MSnip.preferKeychainStorage") }
         return true
     }
@@ -488,12 +485,6 @@ public struct TranslationSettingsConfig: Codable, Equatable, Sendable {
     }
 
     private static func keychainAccount(for id: UUID) -> String { "translation.profile.\(id.uuidString)" }
-
-    /// 删除指定服务配置对应的系统钥匙串孤儿条目
-    public static func deleteKeychainSecret(for profileID: UUID, secretStore: CredentialStoring? = nil) {
-        let vault = secretStore ?? CredentialVault.shared
-        _ = vault.deleteSecret(account: keychainAccount(for: profileID))
-    }
 
     /// 智能补全 OpenAI 兼容接口路径（兼容用户粘贴域名、`/v1` 或完整 `/chat/completions`）
     public static func resolveChatCompletionsURL(_ raw: String) -> URL? {
@@ -528,160 +519,5 @@ struct SkippableDecodable<Wrapped: Decodable>: Decodable {
 
     init(from decoder: Decoder) throws {
         value = try? Wrapped(from: decoder)
-    }
-}
-
-// MARK: - 0600 本地隔离与系统钥匙串凭据仓
-
-/// 敏感凭据存储抽象（支持生产环境系统钥匙串 `Security.framework` 与单测内存隔离实现）
-public protocol CredentialStoring: Sendable {
-    func readSecret(account: String) -> String?
-    @discardableResult func writeSecret(_ secret: String, account: String) -> Bool
-    @discardableResult func deleteSecret(account: String) -> Bool
-}
-
-/// JSON 原子写入成功后才删除钥匙串旧值，避免迁出失败时丢掉唯一副本。
-struct CredentialFileWrite {
-    let vault: CredentialStoring?
-    let useKeychain: Bool
-    private var pendingDeletes: [String] = []
-
-    init(vault: CredentialStoring?, useKeychain: Bool) {
-        self.vault = vault
-        self.useKeychain = useKeychain
-    }
-
-    mutating func prepare(_ secret: inout String, account: String) {
-        guard let vault else { return }
-        if useKeychain && !secret.isEmpty {
-            if vault.writeSecret(secret, account: account) { secret = "" }
-        } else {
-            pendingDeletes.append(account)
-        }
-    }
-
-    func didWriteFile() {
-        for account in pendingDeletes { vault?.deleteSecret(account: account) }
-    }
-}
-
-/// 基于 macOS 原生 `Security` 框架的钥匙串密钥存储
-public struct KeychainCredentialStore: CredentialStoring {
-    public let service: String
-
-    public init(service: String = "top.xy.msnip.credentials") {
-        self.service = service
-    }
-
-    public func readSecret(account: String) -> String? {
-        let query: [CFString: Any] = [
-            kSecClass: kSecClassGenericPassword,
-            kSecAttrService: service,
-            kSecAttrAccount: account,
-            kSecReturnData: true,
-            kSecMatchLimit: kSecMatchLimitOne
-        ]
-        var item: CFTypeRef?
-        let status = SecItemCopyMatching(query as CFDictionary, &item)
-        guard status == errSecSuccess,
-              let data = item as? Data,
-              let str = String(data: data, encoding: .utf8) else {
-            return nil
-        }
-        return str
-    }
-
-    @discardableResult
-    public func writeSecret(_ secret: String, account: String) -> Bool {
-        guard !secret.isEmpty else {
-            return deleteSecret(account: account)
-        }
-        guard let encoded = secret.data(using: .utf8) else { return false }
-        let baseQuery: [CFString: Any] = [
-            kSecClass: kSecClassGenericPassword,
-            kSecAttrService: service,
-            kSecAttrAccount: account
-        ]
-        let attrsToUpdate: [CFString: Any] = [
-            kSecValueData: encoded
-        ]
-        let updateStatus = SecItemUpdate(baseQuery as CFDictionary, attrsToUpdate as CFDictionary)
-        if updateStatus == errSecSuccess {
-            return true
-        }
-        if updateStatus == errSecItemNotFound {
-            var addQuery = baseQuery
-            addQuery[kSecValueData] = encoded
-            addQuery[kSecAttrAccessible] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-            return SecItemAdd(addQuery as CFDictionary, nil) == errSecSuccess
-        }
-        return false
-    }
-
-    @discardableResult
-    public func deleteSecret(account: String) -> Bool {
-        let query: [CFString: Any] = [
-            kSecClass: kSecClassGenericPassword,
-            kSecAttrService: service,
-            kSecAttrAccount: account
-        ]
-        let status = SecItemDelete(query as CFDictionary)
-        return status == errSecSuccess || status == errSecItemNotFound
-    }
-}
-
-/// 线程安全内存凭据仓（供无界面自动化单测验证密钥脱敏、回填与迁移逻辑，零系统弹窗）
-public final class MemoryCredentialStore: CredentialStoring, @unchecked Sendable {
-    private let lock = NSLock()
-    private var storage: [String: String] = [:]
-
-    public init() {}
-
-    public func readSecret(account: String) -> String? {
-        lock.lock()
-        defer { lock.unlock() }
-        return storage[account]
-    }
-
-    @discardableResult
-    public func writeSecret(_ secret: String, account: String) -> Bool {
-        lock.lock()
-        defer { lock.unlock() }
-        if secret.isEmpty {
-            storage.removeValue(forKey: account)
-        } else {
-            storage[account] = secret
-        }
-        return true
-    }
-
-    @discardableResult
-    public func deleteSecret(account: String) -> Bool {
-        lock.lock()
-        defer { lock.unlock() }
-        storage.removeValue(forKey: account)
-        return true
-    }
-}
-
-/// 凭据安全工具集：提供默认钥匙串实例与当前进程代码签名稳定性检测
-public enum CredentialVault {
-    public static let shared: CredentialStoring = KeychainCredentialStore()
-
-    /// 检测当前运行二进制是否具备非 Ad-hoc 的固定代码签名身份（如 `MSnip Local Signer` 或 `Developer ID`）
-    public static func hasStableCodeSignature() -> Bool {
-        var codeRef: SecCode?
-        guard SecCodeCopySelf([], &codeRef) == errSecSuccess, let code = codeRef else { return false }
-        var staticCodeRef: SecStaticCode?
-        guard SecCodeCopyStaticCode(code, [], &staticCodeRef) == errSecSuccess,
-              let staticCode = staticCodeRef else { return false }
-        var infoRef: CFDictionary?
-        let flags = SecCSFlags(rawValue: kSecCSSigningInformation)
-        guard SecCodeCopySigningInformation(staticCode, flags, &infoRef) == errSecSuccess,
-              let info = infoRef as? [String: Any],
-              info[kSecCodeInfoIdentifier as String] != nil else { return false }
-        // 非 Ad-hoc 签名（如本机固定证书或 Developer ID）必包含至少一张 X.509 签名证书链
-        let certs = info[kSecCodeInfoCertificates as String] as? [Any] ?? []
-        return !certs.isEmpty
     }
 }

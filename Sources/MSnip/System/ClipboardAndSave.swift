@@ -61,23 +61,81 @@ enum ClipboardAndSave {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.08, execute: bringFinderFront)
     }
 
-    /// 将本地媒体文件（如录制的 `.gif` / `.mp4`）写入剪贴板，支持直接粘贴到微信/飞书/Slack/Finder
+    private static let copiedRecordingKey = "PeeklyCopiedTemporaryRecording"
+    private static let retainedClipsKey = "PeeklyRetainedTemporaryRecordings"
+    private static let recoveryLock = NSLock()
+
     static func copyMediaFileToClipboard(fileURL: URL) {
-        let pb = NSPasteboard.general
-        pb.clearContents()
-        pb.writeObjects([fileURL as NSURL])
+        copyMediaFileToClipboard(fileURL: fileURL, board: .general, defaults: .standard, root: FileManager.default.temporaryDirectory)
+    }
+
+    /// 只记录本程序生成的临时录屏文件名和剪贴板序号，重启后仍可保护同一次复制。
+    static func copyMediaFileToClipboard(fileURL: URL, board: NSPasteboard, defaults: UserDefaults, root: URL) {
+        let count = board.clearContents()
+        guard board.writeObjects([fileURL as NSURL]), board.changeCount == count,
+              fileURL.deletingLastPathComponent().standardizedFileURL.path == TemporaryMedia.recordings.directory(in: root).standardizedFileURL.path
+        else { return }
+        defaults.set([String(count), fileURL.lastPathComponent], forKey: copiedRecordingKey)
+    }
+
+    static func retainTemporaryRecording(_ url: URL, defaults: UserDefaults) {
+        recoveryLock.lock(); defer { recoveryLock.unlock() }
+        var names = defaults.stringArray(forKey: retainedClipsKey) ?? []
+        guard !names.contains(url.lastPathComponent) else { return }
+        names.append(url.lastPathComponent)
+        defaults.set(names, forKey: retainedClipsKey)
+    }
+
+    static func scheduleMediaCleanup(atLaunch: Bool) {
+        DispatchQueue.global(qos: .utility).async {
+            pruneTemporaryMedia(in: FileManager.default.temporaryDirectory, atLaunch: atLaunch,
+                                board: .general, defaults: .standard)
+        }
+    }
+
+    static func pruneTemporaryMedia(in root: URL, atLaunch: Bool, board: NSPasteboard, defaults: UserDefaults,
+                                    now: Date = Date()) {
+        // 只看序号和格式，不向其他应用索取剪贴板内容，也不会触发延迟生成 PNG。
+        let count = board.changeCount
+        guard let types = board.types else { return }
+        let copied: String?
+        if types.contains(.fileURL) {
+            // 无法确定其他应用复制的是哪个文件，留到剪贴板变化后的下一次清理。
+            guard let receipt = defaults.stringArray(forKey: copiedRecordingKey),
+                  receipt.count == 2, receipt[0] == String(count) else { return }
+            copied = receipt[1]
+        } else { copied = nil }
+        // 成功列出目录后再更新恢复名单。扫描期间新增的恢复记录不能被旧快照覆盖。
+        let retained = defaults.stringArray(forKey: retainedClipsKey) ?? []
+        func protected(_ files: [String]) -> [String] {
+            var remaining = retained.filter { files.contains($0) }
+            if remaining.count != retained.count {
+                recoveryLock.lock(); defer { recoveryLock.unlock() }
+                if defaults.stringArray(forKey: retainedClipsKey) == retained {
+                    defaults.set(remaining, forKey: retainedClipsKey)
+                }
+            }
+            if let copied { remaining.append(copied) }
+            return remaining
+        }
+        func unchanged() -> Bool { board.changeCount == count }
+        TemporaryMedia.recordings.prune(in: root, now: now, keeping: protected, canDelete: unchanged)
+        if atLaunch {
+            TemporaryMedia.clipboard.prune(in: root, now: now, canDelete: unchanged)
+            TemporaryMedia.drag.prune(in: root, now: now, canDelete: unchanged)
+        }
     }
 
     /// 用户按下 ⌘ 拖出时立即开始后台编码，不在鼠标事件内编码、扫描目录或等待磁盘。
     static func pinDragWriter(cgImage: CGImage, scaleFactor: CGFloat) -> NSPasteboardWriting {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("PeeklyDrag", isDirectory: true)
+        let dir = TemporaryMedia.drag.directory()
         let url = dir.appendingPathComponent("Peekly-Pin-\(UUID()).png")
         let file = DragFile(url: url)
         DispatchQueue.global(qos: .userInitiated).async {
             defer { file.finishWriting() }
             do {
                 try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-                ClipboardFileBox.pruneStaleFiles(in: dir)
+                TemporaryMedia.drag.prune()
                 guard let data = encodePNG(cgImage: cgImage, scaleFactor: scaleFactor) else { throw CocoaError(.fileWriteUnknown) }
                 try data.write(to: url, options: .atomic)
             } catch {
@@ -207,18 +265,8 @@ enum ClipboardAndSave {
             fileExtension: result.actualFormat.fileExtension,
             appendMillisIfNoMillis: true
         )
-        // 两次请求可能落在同一毫秒；快存不覆盖同名截图。
-        let baseURL = dirURL.appendingPathComponent(fileName)
-        var outURL = baseURL
-        var suffix = 2
-        while FileManager.default.fileExists(atPath: outURL.path) {
-            let stem = baseURL.deletingPathExtension().lastPathComponent
-            outURL = dirURL.appendingPathComponent("\(stem)-\(suffix)").appendingPathExtension(baseURL.pathExtension)
-            suffix += 1
-        }
         do {
-            try result.data.write(to: outURL, options: .atomic)
-            return outURL
+            return try CaptureImageExporter.write(result.data, actualFormat: result.actualFormat, to: dirURL.appendingPathComponent(fileName))
         } catch {
             MSnipLog.error(.export, "Quick save (\(result.actualFormat.fileExtension)) failed", error: error)
             return nil
@@ -267,8 +315,8 @@ enum ClipboardAndSave {
                 guard let result = CaptureImageExporter.encodeWithFallback(
                     cgImage: cgImage, scaleFactor: scaleFactor, format: requested, exportAt1x: exportAt1x
                 ) else { throw CocoaError(.fileWriteUnknown) }
-                let saved = try CaptureImageExporter.writeInteractive(
-                    data: result.data, to: url, requested: requested, actual: result.actualFormat
+                let saved = try CaptureImageExporter.write(
+                    result.data, actualFormat: result.actualFormat, to: url, confirmedFormat: requested
                 )
                 DispatchQueue.main.async { onSaved(saved) }
             } catch {

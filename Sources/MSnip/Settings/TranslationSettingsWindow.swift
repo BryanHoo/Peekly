@@ -205,6 +205,7 @@ final class TranslationSettingsWindow: NSObject, NSWindowDelegate, NSTableViewDa
         }
 
         ensureWindowBuilt()
+        refreshSaveStatus()
         isPinned = UserDefaults.standard.bool(forKey: Self.pinnedDefaultsKey)
         syncPinButtonAndWindowLevel()
         refreshAvailableUpdate(availableUpdateVersionProvider?(), notes: availableUpdateNotesProvider?())
@@ -481,8 +482,21 @@ final class TranslationSettingsWindow: NSObject, NSWindowDelegate, NSTableViewDa
         } else if translationChanged { persistence.notify() }
     }
 
+    // 写入失败时保留草稿供失焦重试，不能继续向用户显示已自动保存。
+    func refreshSaveStatus() {
+        guard let footerTipLabel else { return }
+        let unsaved = draft != savedDraft || (ocrLatex.hasLoadedConfigs &&
+            (ocrLatex.ocrConfig != ocrLatex.savedOCR || ocrLatex.latexConfig != ocrLatex.savedLatex))
+        let status = unsaved ? L("设置未保存，请检查钥匙串和目录权限") : L("自动保存 · ⌘W 关闭")
+        guard footerTipLabel.stringValue != status else { return }
+        footerTipLabel.stringValue = status
+        footerTipLabel.textColor = unsaved ? GeekTheme.danger : GeekTheme.inkMuted
+        layoutFooterBar(width: footerBarView.bounds.width)
+    }
+
     @discardableResult
     func persistDraft(notify: Bool = true) -> Bool {
+        defer { refreshSaveStatus() }
         guard draft != savedDraft else { return true }
         guard persistence.saveTranslation(draft) else { return false }
         savedDraft = draft

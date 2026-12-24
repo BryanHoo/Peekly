@@ -19,7 +19,13 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMe
     var historyRootItem: NSMenuItem?
     var historySubmenu: NSMenu?
     var renderedHistoryMenuIDs: [UUID] = []
-    var config = AppConfig.load()
+    var config: AppConfig
+
+    init(config: AppConfig = .load()) {
+        self.config = config
+        super.init()
+    }
+
     let hotKeyManager = HotKeyManager()
     lazy var historyRing = CaptureHistoryRing(maxCount: config.captureHistoryLimit) { [weak self] in
         guard let self else { return }
@@ -111,6 +117,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMe
                 self.config.scheduleSave()
             }
         )
+        ClipboardAndSave.scheduleMediaCleanup(atLaunch: true)
+        SmartClipboardProjectionManager.shared.filenameTemplate = config.filenameTemplate
         SmartClipboardProjectionManager.shared.isAdaptiveEnabled = config.terminalPasteAdaptEnabled
         ToastHUD.configuredDurationSeconds = config.toastDurationSeconds
         pinManager.defaultGlowStrength = config.pinGlowStrength
@@ -308,15 +316,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMe
             }
             return
         }
-        if hasDelayedCapture { delayedCapture.cancel() }
-        if blockCaptureForRecording() { return }
-        guard activeSession == nil, activeLongShot == nil, !isCapturing else { return }
-        ToastHUD.dismissImmediate()
-        selectionBubbleController.dismissImmediate()
-        if hasQuickAccessInitialized { quickAccessOverlay.dismissImmediate() }
-        if hasShelfInitialized { shelfController.clearAllHoverStates() }
-
-        isCapturing = true
+        guard beginScreenRead() else { return }
         let primaryH = NSScreen.screens.first?.frame.height ?? 0
         let frontPID = NSWorkspace.shared.frontmostApplication?.processIdentifier
         let autoSnapWindows = config.autoSnapWindowEnabled
@@ -491,7 +491,19 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMe
 
 /// 主控制器一键全屏抓屏扩展
 extension AppController {
-    func blockCaptureForRecording() -> Bool {
+    /// 所有抓屏入口在首次异步操作前占用状态，避免独立窗口抓取期间再次启动截图。
+    func beginScreenRead() -> Bool {
+        if hasDelayedCapture { delayedCapture.cancel() }
+        guard !blockCaptureForRecording(), activeSession == nil, activeLongShot == nil, !isCapturing else { return false }
+        isCapturing = true
+        ToastHUD.dismissImmediate()
+        selectionBubbleController.dismissImmediate()
+        if hasQuickAccessInitialized { quickAccessOverlay.dismissImmediate() }
+        if hasShelfInitialized { shelfController.clearAllHoverStates() }
+        return true
+    }
+
+    private func blockCaptureForRecording() -> Bool {
         guard let rec = activeRecording else { return false }
         if rec.isSaving {
             ToastHUD.show(message: L("正在保存录屏…"))
@@ -516,9 +528,6 @@ extension AppController {
             }
             return
         }
-        if hasDelayedCapture { delayedCapture.cancel() }
-        if blockCaptureForRecording() { return }
-        guard activeSession == nil, activeLongShot == nil, !isCapturing else { return }
         let mouse = NSEvent.mouseLocation
         let targetScreen = NSScreen.screens.first(where: { $0.frame.contains(mouse) })
             ?? NSScreen.main
@@ -527,10 +536,7 @@ extension AppController {
               let displayID = ScreenCapturer.screenDisplayID(screen) else {
             return
         }
-        ToastHUD.dismissImmediate()
-        selectionBubbleController.dismissImmediate()
-        if hasQuickAccessInitialized { quickAccessOverlay.dismissImmediate() }
-        isCapturing = true
+        guard beginScreenRead() else { return }
         Task { @MainActor [weak self] in
             // 仅菜单点击触发时稍等 40ms 待顶部菜单收起，全局快捷键触发零延迟直抓
             if fromMenu { try? await Task.sleep(nanoseconds: 40_000_000) }

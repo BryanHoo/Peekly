@@ -146,6 +146,7 @@ enum DebugSettingsSnapshot {
         accessibilityFailures += ShelfPanelController.auditScrollBounds(to: outDir, suffix: suffix)
         accessibilityFailures += LongShotControlBarView.auditControls()
         formFailures += auditQuickSaveDelivery()
+        formFailures += auditRecordingCleanup()
         formFailures += ToastHUD.auditProgressPresentation()
         formFailures += auditFocusedCopy()
         formFailures += auditOverlayInput()
@@ -186,6 +187,38 @@ enum DebugSettingsSnapshot {
         return true
     }
 
+    /// 独立剪贴板和临时文件模拟录屏过期，验证复制及失败恢复的保留期限。
+    @MainActor
+    private static func auditRecordingCleanup() -> [String] {
+        let id = UUID().uuidString
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(id)
+        let dir = TemporaryMedia.recordings.directory(in: root)
+        let board = NSPasteboard.withUniqueName()
+        let defaults = UserDefaults(suiteName: id)!
+        defer {
+            board.releaseGlobally()
+            defaults.removePersistentDomain(forName: id)
+            try? FileManager.default.removeItem(at: root)
+        }
+        do {
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            let files = (0...2).map { dir.appendingPathComponent("Peekly-170000000000\($0).mp4") }
+            for url in files { try Data([1]).write(to: url) }
+            ClipboardAndSave.copyMediaFileToClipboard(fileURL: files[0], board: board, defaults: defaults, root: root)
+            ClipboardAndSave.retainTemporaryRecording(files[1], defaults: defaults)
+            func remaining() -> [URL] {
+                ClipboardAndSave.pruneTemporaryMedia(in: root, atLaunch: true, board: board, defaults: defaults,
+                                                     now: Date().addingTimeInterval(90000))
+                return files.filter { FileManager.default.fileExists(atPath: $0.path) }
+            }
+            guard remaining() == [files[0], files[1]] else { return ["Recording retention failed"] }
+            board.clearContents()
+            board.setString("changed", forType: .string)
+            guard remaining() == [files[1]] else { return ["Recording cleanup after clipboard change failed"] }
+            return []
+        } catch { return ["Recording fixture failed: \(error)"] }
+    }
+
     /// 只向离屏画布派发事件，不写系统剪贴板，也不向前台应用发送按键。
     @MainActor
     private static func auditOverlayInput() -> [String] {
@@ -201,12 +234,30 @@ enum DebugSettingsSnapshot {
         guard panel.level == .screenSaver else { return ["Annotation panel level was not restored"] }
 
         guard let screen = NSScreen.main, let image = sampleImage(width: 640, height: 480),
+              let drag = NSEvent.mouseEvent(with: .leftMouseDragged, location: CGPoint(x: 210, y: 130), modifierFlags: [],
+                                            timestamp: 9.9, windowNumber: 0, context: nil, eventNumber: 0, clickCount: 1, pressure: 1),
               let up = NSEvent.mouseEvent(with: .leftMouseUp, location: .zero, modifierFlags: [], timestamp: 10,
                                           windowNumber: 0, context: nil, eventNumber: 1, clickCount: 1, pressure: 0)
         else { return ["Missing selection fixture"] }
+        let controller = AppController(config: AppConfig())
+        guard controller.beginScreenRead(), !controller.beginScreenRead() else { return ["Overlapping screen reads"] }
+        controller.isCapturing = false
+        guard controller.beginScreenRead() else { return ["Screen read failed to resume"] }
+        controller.isCapturing = false
+
         let pins = PinManager()
         let first = pins.pin(cgImage: image, scaleFactor: 1, topLeftOnScreen: nil, screen: screen)
         let second = pins.pin(cgImage: image, scaleFactor: 2, topLeftOnScreen: nil, screen: screen)
+        let start = second.imageScreenFrame.minX
+        for (shift, offset) in [(false, 1.0), (true, 11.0)] {
+            guard let key = NSEvent.keyEvent(with: .keyDown, location: .zero,
+                modifierFlags: shift ? [.numericPad, .function, .shift] : [.numericPad, .function],
+                timestamp: 1, windowNumber: second.windowNumber, context: nil, characters: "\u{F703}",
+                charactersIgnoringModifiers: "\u{F703}", isARepeat: false, keyCode: 124)
+            else { return ["Missing pin arrow event"] }
+            second.sendEvent(key)
+            guard second.imageScreenFrame.minX == start + offset else { return ["Arrow pin movement failed"] }
+        }
         first.closePin()
         second.closePin()
         guard pins.restoreLastPin()?.imageScale == 2, pins.restoreLastPin()?.imageScale == 1,
@@ -219,8 +270,8 @@ enum DebugSettingsSnapshot {
                                   showShortcutTips: false, lastHistorySelection: nil, pinHint: "")
         var copies = 0
         overlay.onFinishCopy = { _, _, _ in copies += 1 }
-        overlay.selection = CGRect(x: 10, y: 10, width: 200, height: 120)
-        overlay.dragOp = .creatingSelection(anchor: .zero)
+        overlay.dragOp = .creatingSelection(anchor: CGPoint(x: 10, y: 10))
+        overlay.mouseDragged(with: drag)
         overlay.mouseUp(with: up)
         for enabled in [true, false] {
             let legacy = Data("{\"autoSnapEnabled\":\(enabled)}".utf8)
@@ -242,8 +293,10 @@ enum DebugSettingsSnapshot {
             }
         }
         let external = Int64(getpid()) + 1
-        let cases = [(external, 8, 0), (0, 15, 1), (Int64(getpid()), 20, 2), (external, 300, 3)]
+        let cases = [(external, 8, 0), (0, 15, 1), (Int64(getpid()), 20, 2), (external, 200, 2), (external, 210, 3), (external, 300, 4)]
         for (pid, delay, expected) in cases {
+            // 在 210ms 模拟用户按住 Command，经映射工具转发的实际复制必须放行。
+            overlay.hardwareCommandDown = { delay == 210 }
             guard let key = CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(kVK_ANSI_C), keyDown: true) else { return ["Missing copy event"] }
             key.flags = .maskCommand
             key.timestamp = UInt64(up.timestamp * 1_000_000_000) + UInt64(delay) * 1_000_000

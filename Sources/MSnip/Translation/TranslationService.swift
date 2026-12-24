@@ -56,7 +56,7 @@ final class TranslationService {
         var next = settings
         mutate(&next)
         guard next != settings else { return true }
-        guard next.save() else { return false }
+        guard next.save(previous: settings) else { return false }
         settings = next
         onSettingsChanged?()
         return true

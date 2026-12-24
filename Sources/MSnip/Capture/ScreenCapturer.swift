@@ -235,6 +235,9 @@ enum ScreenCapturer {
             cfg.pixelFormat = kCVPixelFormatType_32BGRA
             cfg.showsCursor = false
             cfg.capturesAudio = false
+            // macOS 26/27 整屏抓取也受单窗口阴影开关影响，独立窗口仍采用自己的透明投影。
+            cfg.ignoreShadowsDisplay = false
+            cfg.ignoreShadowsSingleWindow = false
             specs.append(CaptureSpec(index: idx, displayID: id, filter: filter, cfg: cfg))
         }
         guard !specs.isEmpty else { return nil }

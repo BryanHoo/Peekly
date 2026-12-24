@@ -132,7 +132,18 @@ extension OverlayView {
         updateAutoSnap(at: p, previousPoint: prevPt)
     }
 
+    // 子视图事件由窗口转交，直接交给画布的事件走同一逻辑。重复记录同一事件不改变结果。
+    func noteLeftMouseEvent(_ event: NSEvent) {
+        switch event.type {
+        case .leftMouseDown: copyGuard.begin()
+        case .leftMouseDragged: copyGuard.drag()
+        case .leftMouseUp: copyGuard.end(at: event.timestamp > 0 ? event.timestamp : ProcessInfo.processInfo.systemUptime)
+        default: break
+        }
+    }
+
     override func mouseDown(with event: NSEvent) {
+        noteLeftMouseEvent(event)
         autoSnap.clickSequence &+= 1
         if let win = window, !win.isKeyWindow { NSApp.activate(ignoringOtherApps: true); win.makeKeyAndOrderFront(nil) }
         window?.makeFirstResponder(self)
@@ -277,6 +288,7 @@ extension OverlayView {
     }
 
     override func mouseDragged(with event: NSEvent) {
+        noteLeftMouseEvent(event)
         guard let op = dragOp else { return }
         let prevPt = lastMousePoint ?? convert(event.locationInWindow, from: nil)
         let p = convert(event.locationInWindow, from: nil)
@@ -388,6 +400,7 @@ extension OverlayView {
     }
 
     override func mouseUp(with event: NSEvent) {
+        noteLeftMouseEvent(event)
         guard let op = dragOp else { return }
         dragOp = nil
 
@@ -419,19 +432,16 @@ extension OverlayView {
             if let sel = selection, (sel.width < 6 || sel.height < 6) {
                 selection = nil; updateAutoSnap(at: convert(event.locationInWindow, from: nil), immediate: true)
             } else if let sel = selection {
-                lastSelectionDragEnd = event.timestamp
                 updateToolbarLayout(); triggerQuickLaunchIfNeeded(); scheduleSilentBarcodeScan(for: sel)
             }
-        case .movingSelection(let initial, _):
-            if selection != initial { lastSelectionDragEnd = event.timestamp }
+        case .movingSelection:
             let end = convert(event.locationInWindow, from: nil)
             if doubleClickCopyGuard.shouldFinishOnMouseUp(at: end, selection: selection, now: ProcessInfo.processInfo.systemUptime) {
                 if isRecordingMode { confirmBeginRegionRecording() } else { exportAndFinish(mode: .copy) }
                 return
             }
             updateToolbarLayout(); syncMagnifierView(); if let sel = selection { scheduleSilentBarcodeScan(for: sel) }
-        case .resizingSelection(_, let initial, _):
-            if selection != initial { lastSelectionDragEnd = event.timestamp }
+        case .resizingSelection:
             doubleClickCopyGuard.reset()
             updateToolbarLayout(); syncMagnifierView(); if let sel = selection { scheduleSilentBarcodeScan(for: sel) }
         case .drawingAnnotation(let tool, let start):

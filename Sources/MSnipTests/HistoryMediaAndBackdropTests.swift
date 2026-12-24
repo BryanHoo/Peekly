@@ -242,6 +242,28 @@ func testMilestone3To5Features() {
     )
     if let p = termPath { try? FileManager.default.removeItem(atPath: p) }
 
+    // 6b) 自定义文件名模板：访达 fileURL 原样保留模板名与宽高，终端路径含空格时自动单引号转义防 shell 拆参
+    let customBox = ClipboardFileBox(
+        filenameTemplate: "Doc Shot (1) {w}x{h}", pixelWidth: src2x.width, pixelHeight: src2x.height
+    )
+    let customPB = NSPasteboard(name: NSPasteboard.Name("MSnipCustomNameTest-\(UUID().uuidString)"))
+    _ = ClipboardImagePromise.write(
+        cgImage: src2x, scaleFactor: 2.0, to: customPB, mode: .terminalImageAndPath, transient: true, fileBox: customBox
+    )
+    let customURL = (customPB.readObjects(forClasses: [NSURL.self])?.first as? URL)
+    let customTermStr = customPB.string(forType: .string)
+    check(
+        customURL?.lastPathComponent.hasPrefix("Doc Shot (1) \(src2x.width)x\(src2x.height)-") == true
+            && customURL?.pathExtension == "png"
+            && customTermStr == customURL.map { "'\($0.path)'" },
+        "自定义模板应准确生效于访达 fileURL 并在终端路径含空格时安全单引号包裹（url=\(customURL?.lastPathComponent ?? "nil"), str=\(customTermStr ?? "nil")）"
+    )
+    if let customURL { try? FileManager.default.removeItem(at: customURL) }
+    check(
+        ClipboardFileBox.terminalPathString(for: URL(fileURLWithPath: "/tmp/it's shot.png")) == "'/tmp/it'\\''s shot.png'",
+        "终端路径含单引号时应按 POSIX 规则正确转义"
+    )
+
     // 7) 编辑器 Bundle 识别、AX 焦点语义分类与消费探针单测
     check(
         ClipboardTerminalAdapter.isEditorBundleID("com.microsoft.VSCode")

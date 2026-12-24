@@ -323,12 +323,23 @@ final class PinWindow: NSPanel {
     }
 
     private func handlePinKeyDown(_ event: NSEvent) -> Bool {
-        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        // 方向键自带 numericPad / function，只看用户显式按下的修饰键。
+        let flags = event.modifierFlags.intersection([.command, .shift, .option, .control])
         let chars = event.charactersIgnoringModifiers?.lowercased() ?? ""
         if event.keyCode == 53 { closePin(); return true }
         if flags.contains(.command), chars == "s" {
             if flags.contains(.shift) { saveImage() } else { quickSaveImage() }
             return true
+        }
+        if flags.isEmpty || flags == .shift {
+            let step: CGFloat = flags.contains(.shift) ? 10 : 1
+            switch event.keyCode {
+            case 123: nudgeBy(dx: -step, dy: 0); return true
+            case 124: nudgeBy(dx: step, dy: 0); return true
+            case 125: nudgeBy(dx: 0, dy: -step); return true
+            case 126: nudgeBy(dx: 0, dy: step); return true
+            default: break
+            }
         }
         if flags.isEmpty {
             switch chars {
@@ -343,6 +354,25 @@ final class PinWindow: NSPanel {
             }
         }
         return false
+    }
+
+    private func nudgeBy(dx: CGFloat, dy: CGFloat) {
+        guard !isClickThrough, editorCanvas == nil, cropOverlay == nil else { return }
+        let current = imageScreenFrame
+        let nextOrigin = ImageTransform.nudgedPinOrigin(
+            origin: current.origin,
+            size: current.size,
+            delta: CGPoint(x: dx, y: dy),
+            visibleBounds: NSScreen.screens.map(\.visibleFrame),
+            scale: imageScale
+        )
+        let pad = PinGlowContainerView.glowPadding
+        let proposed = NSRect(origin: NSPoint(x: nextOrigin.x - pad, y: nextOrigin.y - pad), size: frame.size)
+        let constrained = constrainFrameRect(proposed, to: screen)
+        guard constrained.origin != frame.origin else { return }
+        setFrameOrigin(constrained.origin)
+        if hoverBarPanel.isVisible { hoverBarPanel.reposition(anchoringTo: imageScreenFrame, on: screen) }
+        reconcileHoverFromCurrentMouse()
     }
 
     func applyDraggedOrigin(raw: NSPoint, disableSnap: Bool) {

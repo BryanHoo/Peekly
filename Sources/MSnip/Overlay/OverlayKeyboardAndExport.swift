@@ -6,6 +6,12 @@ import MSnipCore
 
 /// 覆盖层极速单字母快捷键与鼠标右键取消路由（物理键码优先，中文输入法与大写锁定下同样零延迟生效）
 extension OverlayView {
+    /// 仅核对左右物理 Command 键位状态，避免第三方工具向 kCGHIDEventTap 注入带 .maskCommand 的按键时污染 flagsState(.hidSystemState)。
+    static func isHardwareCommandKeyDown() -> Bool {
+        CGEventSource.keyState(.hidSystemState, key: CGKeyCode(kVK_Command))
+            || CGEventSource.keyState(.hidSystemState, key: CGKeyCode(kVK_RightCommand))
+    }
+
     private var isEditingAnyInput: Bool { isEditingText || watermarkPanel.isEditingInput || cornerSlider.isEditingInput }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
@@ -23,11 +29,10 @@ extension OverlayView {
         let letter = ansiLetter(for: event.keyCode) ?? (event.charactersIgnoringModifiers?.lowercased() ?? "")
         switch letter {
         case "c":
-            // 划词工具可能在松手后立即模拟 ⌘C。仅在短窗口内吞掉外部进程的普通复制，
-            // 保留来源未知、系统键盘、本进程以及用户主动按下的 ⌘⇧C。
-            if !shift, let end = lastSelectionDragEnd, (0..<0.12).contains(event.timestamp - end),
-               let pid = event.cgEvent?.getIntegerValueField(.eventSourceUnixProcessID),
-               pid > 0, pid != Int64(getpid()) { return true }
+            if !shift, let pid = event.cgEvent?.getIntegerValueField(.eventSourceUnixProcessID),
+               pid > 0, pid != Int64(getpid()),
+               copyGuard.blocksExternalCopy(at: event.timestamp > 0 ? event.timestamp : ProcessInfo.processInfo.systemUptime,
+                                            hardwareCommand: hardwareCommandDown()) { return true }
             if !shift, activeTool == nil, let idx = selectedObjectIndex, doc.objects.indices.contains(idx) {
                 copiedAnnotation = doc.objects[idx]; pasteCascadeCount = 0; ToastHUD.show(message: L("已复制标注图形 · 按 ⌘V 粘贴（⌘D 直接克隆）"))
             } else { exportAndFinish(mode: shift ? .copyWithPath : .copy) }

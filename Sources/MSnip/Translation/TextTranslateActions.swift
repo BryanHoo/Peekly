@@ -303,36 +303,6 @@ extension TextTranslateWindowController {
         }
     }
 
-    private static func sessionCacheKey(
-        source: String, sourceLang: TranslationSourceLang, targetLang: TranslationTargetLang,
-        mode: TranslationTaskMode, profileID: UUID?
-    ) -> String {
-        "\(mode.rawValue)|\(sourceLang.rawValue)|\(targetLang.rawValue)|\(profileID?.uuidString ?? "")|\(source)"
-    }
-
-    private func storeSessionCache(
-        text: String, parallelBadge: String, singleBadge: String,
-        source: String, sourceLang: TranslationSourceLang, targetLang: TranslationTargetLang,
-        mode: TranslationTaskMode, profileID: UUID?
-    ) {
-        if sessionResultCache.count >= 24 { sessionResultCache.removeAll() }
-        let key = Self.sessionCacheKey(source: source, sourceLang: sourceLang, targetLang: targetLang, mode: mode, profileID: profileID)
-        sessionResultCache[key] = "\(parallelBadge)\u{1F}\(singleBadge)\u{1F}\(text)"
-    }
-
-    private func cachedSessionEntry(
-        source: String, sourceLang: TranslationSourceLang, targetLang: TranslationTargetLang,
-        mode: TranslationTaskMode, profileID: UUID?, isParallel: Bool
-    ) -> (badge: String, text: String)? {
-        let key = Self.sessionCacheKey(source: source, sourceLang: sourceLang, targetLang: targetLang, mode: mode, profileID: profileID)
-        guard let raw = sessionResultCache[key],
-              let i1 = raw.firstIndex(of: "\u{1F}") else { return nil }
-        let s2 = raw.index(after: i1)
-        guard let i2 = raw[s2...].firstIndex(of: "\u{1F}") else { return nil }
-        let badge = isParallel ? String(raw[..<i1]) : String(raw[s2..<i2])
-        return (badge, String(raw[raw.index(after: i2)...]))
-    }
-
     private func setCardState(_ card: TranslationResultCardView, text: String, badge: String, finished: Bool, color: NSColor, relayoutCard: Bool = false, scrollToTop: Bool = false) {
         card.textView.string = text
         card.setBadge(badge, color: color)
@@ -369,7 +339,7 @@ extension TextTranslateWindowController {
         let engID = effectiveSingleEngineID, hostWin = self.window
         card.titleLabel.stringValue = solo?.displayName ?? mode.title
 
-        if !forceRefresh, let hit = cachedSessionEntry(source: source, sourceLang: srcLang, targetLang: dstLang, mode: mode, profileID: engID, isParallel: solo != nil) {
+        if !forceRefresh, let hit = sessionResultCache.lookup(source: source, sourceLang: srcLang, targetLang: dstLang, mode: mode, profileID: engID, isParallel: solo != nil) {
             setCardState(card, text: hit.text, badge: hit.badge, finished: true, color: MSnipUITheme.success, scrollToTop: true)
             flushStreamingRelayoutNow()
             return
@@ -401,12 +371,12 @@ extension TextTranslateWindowController {
                 let elapsed = TextTranslationPipeline.elapsedText(milliseconds: res.elapsedMs)
                 let singleBadge = "✓ \(res.providerName)\(fbNote) · \(elapsed)\(skipNote)"
                 let parallelBadge = "✓ \(elapsed)"
-                self.storeSessionCache(text: res.translatedText, parallelBadge: parallelBadge, singleBadge: singleBadge,
-                                       source: source, sourceLang: srcLang, targetLang: dstLang, mode: mode, profileID: engID)
-                if let actualID = res.profileID, actualID != engID {
-                    self.storeSessionCache(text: res.translatedText, parallelBadge: parallelBadge, singleBadge: singleBadge,
-                                           source: source, sourceLang: srcLang, targetLang: dstLang, mode: mode, profileID: actualID)
-                }
+                self.sessionResultCache.store(
+                    text: res.translatedText, parallelBadge: parallelBadge,
+                    singleBadge: "✓ \(res.providerName) · \(elapsed)",
+                    source: source, sourceLang: srcLang, targetLang: dstLang, mode: mode,
+                    requestedID: engID, actualID: res.profileID
+                )
                 let shownBadge = (solo != nil && !res.usedFallback && res.skippedDefault == nil) ? parallelBadge : singleBadge
                 self.setCardState(card, text: res.translatedText, badge: shownBadge, finished: true, color: MSnipUITheme.success)
                 self.flushStreamingRelayoutNow()
@@ -448,14 +418,14 @@ extension TextTranslateWindowController {
             let elapsed = TextTranslationPipeline.elapsedText(milliseconds: res.elapsedMs)
             let pBadge = "✓ \(elapsed)"
             let sBadge = "✓ \(res.providerName) · \(elapsed)"
-            storeSessionCache(text: res.translatedText, parallelBadge: pBadge, singleBadge: sBadge,
-                              source: source, sourceLang: srcLang, targetLang: dstLang, mode: mode, profileID: profile.id)
+            sessionResultCache.store(text: res.translatedText, parallelBadge: pBadge, singleBadge: sBadge,
+                              source: source, sourceLang: srcLang, targetLang: dstLang, mode: mode, requestedID: profile.id, actualID: res.profileID)
             setCardState(card, text: res.translatedText, badge: pBadge, finished: true, color: MSnipUITheme.success)
             flushStreamingRelayoutNow()
             onRecordHistory?(TextTranslationHistoryItem(
                 sourceText: source, translatedText: res.translatedText,
                 sourceLang: srcLang, targetLang: dstLang, mode: mode,
-                providerName: res.providerName, profileID: profile.id
+                providerName: res.providerName, profileID: res.profileID
             ))
         } catch {
             guard !Task.isCancelled, self.translationToken == token else { return }
@@ -474,7 +444,7 @@ extension TextTranslateWindowController {
         for (idx, profile) in profiles.enumerated() {
             guard cardsSnapshot.indices.contains(idx) else { continue }
             let card = cardsSnapshot[idx]
-            if !forceRefresh, let hit = cachedSessionEntry(source: source, sourceLang: srcLang, targetLang: dstLang, mode: mode, profileID: profile.id, isParallel: true) {
+            if !forceRefresh, let hit = sessionResultCache.lookup(source: source, sourceLang: srcLang, targetLang: dstLang, mode: mode, profileID: profile.id, isParallel: true) {
                 setCardState(card, text: hit.text, badge: hit.badge, finished: true, color: MSnipUITheme.success, scrollToTop: true)
             } else {
                 setCardState(card, text: L("正在翻译…"), badge: L("请求中…"), finished: false, color: MSnipUITheme.accent, relayoutCard: true)

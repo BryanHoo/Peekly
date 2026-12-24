@@ -221,7 +221,7 @@ public enum ClipboardImagePromise {
             } else if type == .string {
                 probe?.markStringRequested()
                 if let png = b.obtainPNGData(), let url = fileBox.materializeURL(pngData: png) {
-                    item.setString(url.path, forType: .string)
+                    item.setString(ClipboardFileBox.terminalPathString(for: url), forType: .string)
                 }
             }
         }
@@ -245,16 +245,39 @@ public enum ClipboardProjectionMode: Equatable, Sendable {
     /// 访达（Finder）：`[.png, .tiff, .fileURL]`，支持文件夹内直接 `⌘V` 落盘 PNG
     case imageAndFileURL
     /// 独立终端或编辑器内置终端：
-    /// 同时提供 `[.png, .tiff, .fileURL, .string]`，让 `⌘V` 粘贴无空格临时 PNG 路径且 `⌃V`/CLI 仍可直接读取 PNG 二进制
+    /// 同时提供 `[.png, .tiff, .fileURL, .string]`，让 `⌘V` 粘贴已转义的临时 PNG 路径且 `⌃V`/CLI 仍可直接读取 PNG 二进制
     case terminalImageAndPath
 }
 
-/// 线程安全惰性临时 PNG 路径盒（仅当终端或访达实际请求路径/文件时才落盘一次，并自动清理 2 小时前的旧临时文件）
+/// 线程安全惰性临时 PNG 路径盒（仅当终端或访达实际请求路径/文件时才落盘一次，复用文件名模板并自动清理 2 小时前的旧临时文件）
 public final class ClipboardFileBox: @unchecked Sendable {
+    private static let shellUnsafeChars = CharacterSet(charactersIn: " \t\n\r'\"\\$`!#&*()|;<>?[]{}")
+
     private let lock = NSLock()
+    private let filenameTemplate: String
+    private let pixelWidth: Int?
+    private let pixelHeight: Int?
+    private let createdAt: Date
     private var cachedURL: URL?
 
-    public init() {}
+    public init(
+        filenameTemplate: String = SaveFilenameTemplate.defaultTemplate,
+        pixelWidth: Int? = nil,
+        pixelHeight: Int? = nil,
+        createdAt: Date = Date()
+    ) {
+        self.filenameTemplate = filenameTemplate
+        self.pixelWidth = pixelWidth
+        self.pixelHeight = pixelHeight
+        self.createdAt = createdAt
+    }
+
+    /// 供终端粘贴纯文本路径使用：路径无空格及 shell 元字符时原样返回，否则用 POSIX 单引号包裹避免参数被拆断。
+    public static func terminalPathString(for url: URL) -> String {
+        let path = url.path
+        guard path.rangeOfCharacter(from: shellUnsafeChars) != nil else { return path }
+        return "'" + path.replacingOccurrences(of: "'", with: "'\\''") + "'"
+    }
 
     public func materializeURL(cgImage: CGImage, scaleFactor: CGFloat) -> URL? {
         lock.lock()
@@ -270,47 +293,19 @@ public final class ClipboardFileBox: @unchecked Sendable {
     }
 
     public func materializeURL(pngData: Data) -> URL? {
-        lock.lock()
-        if let existing = cachedURL, FileManager.default.fileExists(atPath: existing.path) {
-            lock.unlock()
-            return existing
-        }
-        lock.unlock()
-
-        let fm = FileManager.default
-        // 使用系统临时目录（macOS 下为 /var/folders/.../T/，无论用户名是否含空格均无空格）
-        let dir = fm.temporaryDirectory.appendingPathComponent("PeeklyClipboard", isDirectory: true)
-        try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
-        Self.pruneStaleFiles(in: dir)
-
-        let df = DateFormatter()
-        df.dateFormat = "yyyyMMdd-HHmmss-SSS"
-        let outURL = dir.appendingPathComponent("Peekly-\(df.string(from: Date())).png")
-        do {
-            try pngData.write(to: outURL, options: .atomic)
-        } catch {
-            MSnipLog.error(.export, "Clipboard promise PNG write failed", error: error)
-            return nil
-        }
-
-        lock.lock()
-        cachedURL = outURL
-        lock.unlock()
-        return outURL
+        materializeURL(pngData: pngData, in: FileManager.default.temporaryDirectory)
     }
 
-    package static func pruneStaleFiles(in dir: URL, maxAgeSeconds: TimeInterval = 7200) {
-        let fm = FileManager.default
-        guard let urls = try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.contentModificationDateKey]) else {
-            return
-        }
-        let cutoff = Date().addingTimeInterval(-maxAgeSeconds)
-        for u in urls {
-            if let mtime = (try? u.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate,
-               mtime < cutoff {
-                try? fm.removeItem(at: u)
-            }
-        }
+    package func materializeURL(pngData: Data, in root: URL) -> URL? {
+        // fileURL 和 string 可能同时请求同一张图。每个盒子只生成一个临时文件。
+        lock.lock(); defer { lock.unlock() }
+        if let existing = cachedURL, FileManager.default.fileExists(atPath: existing.path) { return existing }
+        cachedURL = TemporaryMedia.writePNG(
+            pngData, filenameTemplate: filenameTemplate,
+            pixelWidth: pixelWidth, pixelHeight: pixelHeight,
+            date: createdAt, in: root
+        )
+        return cachedURL
     }
 }
 

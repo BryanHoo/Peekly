@@ -672,14 +672,15 @@ extension TranslationSettingsWindow {
         guard ocrLatex.hasLoadedConfigs else { return }
         let useKC = draft.preferKeychainStorage
         var changed = notifyForTranslation
-        if ocrLatex.ocrConfig != ocrLatex.savedOCR, persistence.saveOCR(ocrLatex.ocrConfig, useKC) {
+        if ocrLatex.ocrConfig != ocrLatex.savedOCR, persistence.saveOCR(ocrLatex.ocrConfig, useKC, ocrLatex.savedOCR) {
             ocrLatex.savedOCR = ocrLatex.ocrConfig
             changed = true
         }
-        if ocrLatex.latexConfig != ocrLatex.savedLatex, persistence.saveLatex(ocrLatex.latexConfig, useKC) {
+        if ocrLatex.latexConfig != ocrLatex.savedLatex, persistence.saveLatex(ocrLatex.latexConfig, useKC, ocrLatex.savedLatex) {
             ocrLatex.savedLatex = ocrLatex.latexConfig
             changed = true
         }
+        refreshSaveStatus()
         if changed { persistence.notify() }
     }
 

@@ -220,7 +220,8 @@ final class OverlayView: NSView, NSTextFieldDelegate {
         }
     }
     var dragOp: DragOperation?
-    var lastSelectionDragEnd: TimeInterval?
+    var copyGuard = OverlayDragCopyGuard()
+    var hardwareCommandDown: () -> Bool = OverlayView.isHardwareCommandKeyDown
     var doubleClickCopyGuard = OverlayDoubleClickCopyGuard()
     var spacePressed = false
 

@@ -717,3 +717,57 @@ public enum TranslationLanguageCatalog {
         return "zh-Hans"
     }
 }
+
+/// 只按实际返回译文的服务缓存。单引擎发生回退后，不让并行卡片把备选的译文当成主服务的结果。
+package struct TranslationSessionCache {
+    private struct Request: Equatable {
+        let sourceLang: TranslationSourceLang
+        let targetLang: TranslationTargetLang
+        let mode: TranslationTaskMode
+        let text: String
+
+        init(_ source: String, _ from: TranslationSourceLang, _ to: TranslationTargetLang, _ mode: TranslationTaskMode) {
+            sourceLang = from
+            targetLang = to
+            self.mode = mode
+            text = source
+        }
+    }
+
+    private struct Entry {
+        let provider: UUID
+        let request: Request
+        let text: String
+        let parallelBadge: String
+        let singleBadge: String
+    }
+
+    // 小窗最多保留 24 条。原文和译文按值共享，不拼接长字符串或解析服务名中的分隔符。
+    private var entries: [Entry] = []
+
+    package init() {}
+    package mutating func removeAll() { entries.removeAll() }
+
+    package mutating func store(
+        text: String, parallelBadge: String, singleBadge: String,
+        source: String, sourceLang: TranslationSourceLang, targetLang: TranslationTargetLang,
+        mode: TranslationTaskMode, requestedID: UUID?, actualID: UUID?
+    ) {
+        let request = Request(source, sourceLang, targetLang, mode)
+        entries.removeAll { ($0.provider == requestedID || $0.provider == actualID) && $0.request == request }
+        guard let actualID else { return }
+        if entries.count >= 24 { entries.removeFirst() }
+        entries.append(Entry(provider: actualID, request: request, text: text,
+                             parallelBadge: parallelBadge, singleBadge: singleBadge))
+    }
+
+    package func lookup(
+        source: String, sourceLang: TranslationSourceLang, targetLang: TranslationTargetLang,
+        mode: TranslationTaskMode, profileID: UUID?, isParallel: Bool
+    ) -> (badge: String, text: String)? {
+        guard let profileID else { return nil }
+        let request = Request(source, sourceLang, targetLang, mode)
+        guard let entry = entries.last(where: { $0.provider == profileID && $0.request == request }) else { return nil }
+        return (isParallel ? entry.parallelBadge : entry.singleBadge, entry.text)
+    }
+}

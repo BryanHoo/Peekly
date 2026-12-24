@@ -667,8 +667,7 @@ extension TranslationSettingsWindow {
 
     func removeSelectedProvider() {
         guard draft.profiles.count > 1, draft.profiles.indices.contains(selectedIndex) else { NSSound.beep(); return }
-        let removed = draft.profiles.remove(at: selectedIndex)
-        TranslationSettingsConfig.deleteKeychainSecret(for: removed.id)
+        draft.profiles.remove(at: selectedIndex)
         selectedIndex = max(0, min(selectedIndex, draft.profiles.count - 1))
         if !draft.profiles.contains(where: { $0.id == draft.activeProfileID }) { draft.activeProfileID = draft.profiles.first?.id }
         isAdvancedExpanded = false

@@ -94,8 +94,7 @@ final class TextTranslateWindowController: NSObject, NSWindowDelegate, NSTextVie
     var pendingAutoCloseWork: DispatchWorkItem?
     var copyFeedbackWork: DispatchWorkItem?
     var streamingRelayoutWork: DispatchWorkItem?
-    /// 当前会话按 `mode|src|dst|profileID|source` 缓存已完成的成功结果（复用 `[String: String]` 零泛型膨胀），关窗或清空即释
-    var sessionResultCache: [String: String] = [:]
+    var sessionResultCache = TranslationSessionCache()
     var cachedDictSource: String?
     var cachedDictEntry: SystemDictionaryEntry?
     nonisolated(unsafe) var appearanceObserver: NSObjectProtocol?

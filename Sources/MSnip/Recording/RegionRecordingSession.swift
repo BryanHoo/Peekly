@@ -152,9 +152,9 @@ final class RegionRecordingSession {
         var activeOptions = recordingOptions
         let wantMic = (fmt == .mp4 && recordingOptions.captureMicrophone && MicrophoneCapture.isAuthorized)
         activeOptions.captureMicrophone = wantMic
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("PeeklyClips", isDirectory: true)
+        let dir = TemporaryMedia.recordings.directory()
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        ClipboardAndSave.mediaSaveQueue.async { ClipboardFileBox.pruneStaleFiles(in: dir) }
+        ClipboardAndSave.scheduleMediaCleanup(atLaunch: false)
         let stamp = Int(Date().timeIntervalSince1970 * 1000)
         let outURL = dir.appendingPathComponent("Peekly-\(stamp).\(fmt.rawValue)")
 
@@ -545,6 +545,7 @@ extension RegionRecordingSession {
                     self?.finishSession(.savedFile(dst, format, dst.deletingLastPathComponent().standardizedFileURL.path))
                 }
             } catch {
+                ClipboardAndSave.retainTemporaryRecording(url, defaults: .standard)
                 MSnipLog.error(.recording, "Recording save failed", error: error)
                 DispatchQueue.main.async { [weak self] in
                     guard let self, !self.closed else { return }

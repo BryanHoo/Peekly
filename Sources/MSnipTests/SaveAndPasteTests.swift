@@ -85,10 +85,10 @@ func testSaveAndPasteSafety() throws {
     let original = dir.appendingPathComponent("Report.png")
     let requested = dir.appendingPathComponent("Report.jpg")
     try Data([3]).write(to: original)
-    let saved = try CaptureImageExporter.writeInteractive(data: Data([4]), to: requested, requested: .jpeg, actual: .png)
+    let saved = try CaptureImageExporter.write(Data([4]), actualFormat: .png, to: requested, confirmedFormat: .jpeg)
     check(saved.lastPathComponent == "Report-2.png" && (try? Data(contentsOf: original)) == Data([3]), "格式回退不得覆盖同名文件")
     check((try? Data(contentsOf: saved)) == Data([4]), "回退后应该保存新文件")
-    let confirmed = try CaptureImageExporter.writeInteractive(data: Data([5]), to: original, requested: .png, actual: .png)
+    let confirmed = try CaptureImageExporter.write(Data([5]), actualFormat: .png, to: original, confirmedFormat: .png)
     check(confirmed == original && (try? Data(contentsOf: original)) == Data([5]), "保留用户确认的原路径覆盖行为")
 
     let pb = NSPasteboard.withUniqueName()

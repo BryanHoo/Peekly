@@ -417,6 +417,9 @@ func testToastDurationAndHistoryLimit() {
     check(ring.record(cgImage: img, scaleFactor: 1.0) == nil && ring.entries.isEmpty, "上限为 0 时不应再记录新历史")
 }
 
+testStorageAndExportFailures()
+testTemporaryMediaRetention()
+testTranslationCacheProvenance()
 try testSaveAndPasteSafety()
 testGeometry()
 testWindowPlacementFollowsTargetScreen()

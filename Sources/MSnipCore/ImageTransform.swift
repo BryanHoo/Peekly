@@ -109,6 +109,37 @@ public enum ImageTransform {
         return CGPoint(x: proposed.x + bestDx, y: proposed.y + bestDy)
     }
 
+    /// 方向键微移贴图后的目标图像原点（AppKit 全局左下角坐标系）：
+    /// - 绕开边缘磁吸，避免 1pt/10pt 微调被邻近贴图或屏幕边缘吸回；
+    /// - 按 `scale` 对齐物理像素，并确保至少保留可拖回的边缘在屏幕可视区内，不移出所有屏幕之外。
+    public static func nudgedPinOrigin(
+        origin: CGPoint,
+        size: CGSize,
+        delta: CGPoint,
+        visibleBounds: [CGRect],
+        scale: CGFloat = 2.0,
+        minVisibleEdge: CGFloat = 48
+    ) -> CGPoint {
+        let s = max(1.0, scale)
+        let snap: (CGFloat) -> CGFloat = { ($0 * s).rounded() / s }
+        var x = snap(origin.x + delta.x)
+        var y = snap(origin.y + delta.y)
+        guard let union = visibleBounds.reduce(Optional<CGRect>.none, { acc, r in
+            acc.map { $0.union(r) } ?? r
+        }), !union.isEmpty else {
+            return CGPoint(x: x, y: y)
+        }
+        let keepX = min(minVisibleEdge, max(8, size.width))
+        let keepY = min(minVisibleEdge, max(8, size.height))
+        let minX = union.minX - size.width + keepX
+        let maxX = max(minX, union.maxX - keepX)
+        let minY = union.minY - size.height + keepY
+        let maxY = max(minY, union.maxY - size.height)
+        x = snap(min(max(x, minX), maxX))
+        y = snap(min(max(y, minY), maxY))
+        return CGPoint(x: x, y: y)
+    }
+
     /// 计算贴图在可视屏幕内的自适应显示框与初始缩放比（原图超宽/超高或居中贴图时自动等比缩小不超出屏幕，保留原始高清像素）
     public static func fittedPinRect(
         baseSize: CGSize,
@@ -618,5 +649,19 @@ public struct OverlayDoubleClickCopyGuard: Sendable {
         }
         lastConfirmedClick = (time: now, point: point, selection: sel)
         return false
+    }
+}
+
+/// 外部划词工具可能在拖动松手后发送复制。真实按住 Command 时保留按键映射工具的转发。
+package struct OverlayDragCopyGuard {
+    private var dragged = false
+    private var ended: TimeInterval?
+    package init() {}
+    package mutating func begin() { dragged = false; ended = nil }
+    package mutating func drag() { dragged = true }
+    package mutating func end(at time: TimeInterval) { ended = dragged ? time : nil }
+    package func blocksExternalCopy(at time: TimeInterval, hardwareCommand: Bool) -> Bool {
+        guard let ended, !hardwareCommand else { return false }
+        return (0..<0.25).contains(time - ended)
     }
 }

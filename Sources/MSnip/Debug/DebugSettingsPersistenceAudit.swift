@@ -21,13 +21,13 @@ enum DebugSettingsPersistenceAudit {
             loadOCR: { readModes.append(translation.preferKeychainStorage); return ocr },
             loadLatex: { readModes.append(translation.preferKeychainStorage); return latex },
             saveTranslation: { translation = $0; writes.append("translation"); return true },
-            saveOCR: { config, keychain in
+            saveOCR: { config, keychain, _ in
                 writes.append(keychain ? "ocr.keychain" : "ocr.file")
                 guard !failOCR else { return false }
                 ocr = config
                 return true
             },
-            saveLatex: { config, keychain in latex = config; writes.append(keychain ? "latex.keychain" : "latex.file"); return true },
+            saveLatex: { config, keychain, _ in latex = config; writes.append(keychain ? "latex.keychain" : "latex.file"); return true },
             notify: { notifications += 1 }, saveWindowSize: { _ in })
         var appConfig = AppConfig()
         appConfig.hotKeysEnabled = false  // 扫描页不向 Carbon 注册任何热键
@@ -71,12 +71,15 @@ enum DebugSettingsPersistenceAudit {
         expectEvents(["ocr.file", "latex.file"], 1, "One form commit must coalesce two changed domains into one notification")
 
         readModes.removeAll()
+        let savedStatus = settings.footerTipLabel.stringValue
         failOCR = true
         settings.changeCredentialStorage(to: true)
+        expect(settings.footerTipLabel.stringValue != savedStatus, "Failed OCR migration must show unsaved status")
         expect(readModes == [false, false] && translation.preferKeychainStorage, "Migration must read both domains in their original mode")
         expectEvents(["translation", "ocr.keychain", "latex.keychain"], 1, "Enabling keychain must migrate both domains")
         failOCR = false
         settings.windowDidResignKey(event)
+        expect(settings.footerTipLabel.stringValue == savedStatus, "Retry must restore saved status")
         expectEvents(["ocr.keychain"], 1, "Retry only the recognition domain whose save failed")
         readModes.removeAll()
         failOCR = true
@@ -182,7 +185,7 @@ enum DebugSettingsPersistenceAudit {
         picker.persistence = SettingsPersistence(
             loadTranslation: { pickConfig }, loadOCR: { ocr }, loadLatex: { latex },
             saveTranslation: { pickConfig = $0; return true },
-            saveOCR: { _, _ in true }, saveLatex: { _, _ in true },
+            saveOCR: { _, _, _ in true }, saveLatex: { _, _, _ in true },
             notify: {}, saveWindowSize: { _ in })
         picker.appConfigProvider = { appConfig }
         picker.prepareToShow(tab: .ocrAndLatex)

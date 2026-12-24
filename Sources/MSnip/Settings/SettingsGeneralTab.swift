@@ -333,12 +333,13 @@ extension TranslationSettingsWindow {
 
     func changeCredentialStorage(to keychain: Bool) {
         guard draft.preferKeychainStorage != keychain else { return }
+        defer { refreshSaveStatus() }
         // 在旧存储模式下读取所有凭据，包括从未打开过的识字页。
         reloadRecognitionConfigs()
         if !keychain {
             // 先让两份 JSON 可独立读取，再关闭钥匙串读取。途中失败仍能用旧模式打开。
-            let ocrWritten = persistence.saveOCR(ocrLatex.ocrConfig, false)
-            let latexWritten = persistence.saveLatex(ocrLatex.latexConfig, false)
+            let ocrWritten = persistence.saveOCR(ocrLatex.ocrConfig, false, ocrLatex.savedOCR)
+            let latexWritten = persistence.saveLatex(ocrLatex.latexConfig, false, ocrLatex.savedLatex)
             guard ocrWritten && latexWritten else {
                 restoreKeychainAfterFailedMigration(ocr: ocrWritten, latex: latexWritten)
                 return
@@ -362,8 +363,8 @@ extension TranslationSettingsWindow {
     }
 
     private func restoreKeychainAfterFailedMigration(ocr: Bool, latex: Bool) {
-        if ocr && !persistence.saveOCR(ocrLatex.ocrConfig, true) { ocrLatex.savedOCR = nil }
-        if latex && !persistence.saveLatex(ocrLatex.latexConfig, true) { ocrLatex.savedLatex = nil }
+        if ocr && !persistence.saveOCR(ocrLatex.ocrConfig, true, ocrLatex.savedOCR) { ocrLatex.savedOCR = nil }
+        if latex && !persistence.saveLatex(ocrLatex.latexConfig, true, ocrLatex.savedLatex) { ocrLatex.savedLatex = nil }
         keychainSwitch?.isOn = true
     }
 

@@ -46,6 +46,8 @@ public final class SmartClipboardProjectionManager {
         }
     }
 
+    public var filenameTemplate: String = SaveFilenameTemplate.defaultTemplate
+
     public var isAdaptiveEnabled: Bool = true {
         didSet {
             if !isAdaptiveEnabled {
@@ -109,7 +111,9 @@ public final class SmartClipboardProjectionManager {
             cancelPendingTasks()
             trackedBacking?.releaseAll()
             trackedBacking = ClipboardImageBacking(cgImage: image, scaleFactor: 2.0)
-            trackedFileBox = ClipboardFileBox()
+            trackedFileBox = ClipboardFileBox(
+                filenameTemplate: filenameTemplate, pixelWidth: image.width, pixelHeight: image.height
+            )
             isForcedPathMode = false
         } else {
             guard checkOwnershipOrClear(), !isForcedPathMode else { return }
@@ -139,7 +143,9 @@ public final class SmartClipboardProjectionManager {
 
         trackedBacking?.releaseAll()
         trackedBacking = ClipboardImageBacking(cgImage: cgImage, scaleFactor: max(1.0, scaleFactor))
-        trackedFileBox = ClipboardFileBox()
+        trackedFileBox = ClipboardFileBox(
+            filenameTemplate: filenameTemplate, pixelWidth: cgImage.width, pixelHeight: cgImage.height
+        )
         isForcedPathMode = forceIncludePath
 
         if forceIncludePath {
