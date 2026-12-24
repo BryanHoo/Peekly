@@ -291,32 +291,8 @@ extension CollageInlineEditorView {
 
     func handleToolbarAction(_ act: ToolbarView.Action) {
         guard let canvas = annotationCanvas else { return }
-        canvas.commitTextField()
+        if canvas.handleEditorToolbarAction(act, baseImage: baseImage) { return }
         switch act {
-        case .selectTool(let t): canvas.activeTool = t; syncToolbarFromCanvas(); layoutEditor()
-        case .toggleTextCapsule: canvas.togglePinTextCapsule()
-        case .selectColor(let c): canvas.applyStyleColor(c); syncToolbarFromCanvas()
-        case .selectStroke(let w): canvas.applyStrokeWidth(w); syncToolbarFromCanvas()
-        case .undo: canvas.selectedIndex = nil; _ = canvas.doc.undo(); canvas.needsDisplay = true; syncToolbarFromCanvas()
-        case .redo: canvas.selectedIndex = nil; _ = canvas.doc.redo(); canvas.needsDisplay = true; syncToolbarFromCanvas()
-        case .clearAnnotations: canvas.doc.clearAll(); canvas.selectedIndex = nil; canvas.needsDisplay = true; syncToolbarFromCanvas()
-        case .autoRedact:
-            guard let img = baseImage else { return }
-            let useBlur = (canvas.activeTool == .gaussianBlur), st = canvas.style, bSz = canvas.baseSize
-            ToastHUD.show(message: L("正在离线扫描隐私敏感信息…"))
-            Task { @MainActor [weak canvas, weak self] in
-                let boxes = await VisionTextExtractor.detectSensitiveBoxesOffMain(cgImage: img)
-                guard let canvas, !boxes.isEmpty else { ToastHUD.show(message: L("未检测到敏感信息")); return }
-                canvas.doc.beginTransaction()
-                var objs = canvas.doc.objects
-                for nb in boxes {
-                    let r = CGRect(x: nb.minX * bSz.width, y: (1 - nb.maxY) * bSz.height, width: nb.width * bSz.width, height: nb.height * bSz.height).insetBy(dx: -3, dy: -2).intersection(CGRect(origin: .zero, size: bSz))
-                    if r.width >= 4, r.height >= 4 { objs.append(Annotation(payload: useBlur ? .gaussianBlur(r) : .mosaic(r), style: st)) }
-                }
-                canvas.doc.replaceObjectsWithoutHistory(objs); canvas.doc.commitTransaction(changed: true)
-                canvas.needsDisplay = true; self?.syncToolbarFromCanvas()
-                ToastHUD.show(message: L("✓ 已自动遮盖 %@ 处隐私信息", boxes.count))
-            }
         case .cancel: cancelAndExit()
         case .confirmCopy: commitPrimaryAction()
         default: break
@@ -331,11 +307,16 @@ extension CollageInlineEditorView {
         let oldBarW = toolbarView.frame.width
         toolbarView.refreshState()
         let subTool = c.activeStyleTool
-        let wasHidden = subbarView.isHidden
+        let wasHidden = subbarView.isHidden, oldSubWidth = subbarView.frame.width
         subbarView.activeTool = subTool; subbarView.lineWidth = c.style.lineWidth
         subbarView.colorIndex = c.colorIndex; subbarView.textCapsule = c.style.textCapsule
+        subbarView.arrowStyle = c.style.arrowStyle
+        subbarView.shapeStyle = c.style.shapeStyle
+        subbarView.dashed = c.style.dashed
         subbarView.isHidden = (subTool == nil); subbarView.refresh()
-        if wasHidden != subbarView.isHidden || toolbarView.frame.width != oldBarW { layoutEditor() }
+        if wasHidden != subbarView.isHidden || toolbarView.frame.width != oldBarW || subbarView.frame.width != oldSubWidth {
+            layoutEditor()
+        }
         configureHeaderButtons()
     }
 

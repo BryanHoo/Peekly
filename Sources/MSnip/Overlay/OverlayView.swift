@@ -189,7 +189,7 @@ final class OverlayView: NSView, NSTextFieldDelegate {
             subbar.colorIndex = colorIndex
         }
     }
-    var style = AnnotationStyle()
+    var style = AnnotationStyle(preferences: .standard)
     var selectedObjectIndex: Int? {
         didSet {
             hoveredAnnotationHandle = nil
@@ -215,6 +215,15 @@ final class OverlayView: NSView, NSTextFieldDelegate {
     }
     var draftAnnotation: Annotation? {
         didSet {
+            let touchesSpotlight: Bool = {
+                if case .spotlight = oldValue?.payload { return true }
+                if case .spotlight = draftAnnotation?.payload { return true }
+                return false
+            }()
+            if touchesSpotlight, let sel = selection {
+                setNeedsDisplay(sel.insetBy(dx: -16, dy: -16))
+                return
+            }
             if let o = oldValue { setNeedsDisplay(o.bounds.insetBy(dx: -14, dy: -14)) }
             if let n = draftAnnotation { setNeedsDisplay(n.bounds.insetBy(dx: -14, dy: -14)) }
         }
@@ -228,6 +237,8 @@ final class OverlayView: NSView, NSTextFieldDelegate {
     // 文本输入框状态
     var textField: NSTextField?
     var editingTextOrigin: CGPoint?
+    var editingTextTail: CGPoint?
+    var editingTextOuterBox: CGRect = .zero
     var editingExistingIndex: Int?
 
     override var isFlipped: Bool { true }
@@ -301,18 +312,26 @@ final class OverlayView: NSView, NSTextFieldDelegate {
                 skipIndex: editingExistingIndex, sampler: snapshot.sampler,
                 imageScale: snapshot.scaleFactor, clipRect: sel
             )
+            if isEditingText, editingTextOuterBox.width >= 4 {
+                AnnotationTextEditorChrome.drawLiveBackdrop(
+                    outerBox: editingTextOuterBox, tail: editingTextTail, style: style, in: ctx
+                )
+            }
             drawLiveWatermarkIfNeeded(in: ctx, sel: sel, cornerRadius: activeRadius)
             ctx.restoreGState()
         }
         drawSelectionChrome(ctx: ctx, sel: sel, cornerRadius: activeRadius)
         drawDetectedBarcodeHighlights(in: ctx, sel: sel)
         if !isRecordingMode, inPlaceTranslateView == nil, dragOp == nil,
-           let hIdx = hoveredObjectIndex, hIdx != selectedObjectIndex, doc.objects.indices.contains(hIdx) {
+           let hIdx = hoveredObjectIndex, hIdx != selectedObjectIndex, hIdx != editingExistingIndex, doc.objects.indices.contains(hIdx) {
             AnnotationEditChrome.drawHoverPreview(for: doc.objects[hIdx], in: ctx)
         }
-        if !isRecordingMode, inPlaceTranslateView == nil, let idx = selectedObjectIndex, doc.objects.indices.contains(idx) {
+        if !isRecordingMode, inPlaceTranslateView == nil, let idx = selectedObjectIndex, idx != editingExistingIndex, doc.objects.indices.contains(idx) {
             let activeHandle: AnnotationHandle? = {
-                if case .resizingAnnotation(let rIdx, let h, _, _) = dragOp, rIdx == idx { return h }
+                if case .resizingAnnotation(let rIdx, let h, _, let moved) = dragOp, rIdx == idx {
+                    if case .curveInsert(let i) = h, moved { return .curveAnchor(i) }
+                    return h
+                }
                 return nil
             }()
             AnnotationEditChrome.drawSelection(
@@ -479,6 +498,9 @@ extension OverlayView {
         subbar.customColor = customPickedColor
         subbar.eyedropperActive = eyedropperActive
         subbar.textCapsule = style.textCapsule
+        subbar.arrowStyle = style.arrowStyle
+        subbar.dashed = style.dashed
+        subbar.shapeStyle = style.shapeStyle
 
         guard let sel = selection, sel.width >= 6, sel.height >= 6 else {
             toolbar.isHidden = true
@@ -620,6 +642,9 @@ extension OverlayView {
         toolbar.textCapsule = style.textCapsule
         subbar.lineWidth = style.lineWidth
         subbar.textCapsule = style.textCapsule
+        subbar.arrowStyle = style.arrowStyle
+        subbar.dashed = style.dashed
+        subbar.shapeStyle = style.shapeStyle
     }
 
     private func repositionSubbar() {

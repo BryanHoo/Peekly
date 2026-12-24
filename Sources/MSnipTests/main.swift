@@ -89,7 +89,7 @@ private func testDocumentUndoRedoAndDelete() {
     doc.updateWithoutHistory(at: 0) { $0.translate(dx: 10, dy: 10) }
     doc.commitTransaction(changed: true)
     check(doc.undo(), "整段拖拽应合并为一步撤销")
-    if case .arrow(let from, _) = doc.objects[0].payload {
+    if case .arrow(let from, _, _) = doc.objects[0].payload {
         check(from == .zero, "撤销拖拽后应回到拖拽前初始位置")
     } else {
         check(false, "对象类型不应改变")

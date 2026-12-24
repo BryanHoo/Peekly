@@ -179,12 +179,31 @@ extension OverlayView {
             return
         }
 
-        // 双击已有文字标注直接重编辑（非破坏性）；空白处双击复制延后至 mouseUp 由 doubleClickCopyGuard 校验，避免远程控制/触控板双击拖拽或刚选完区误关面板
-        if event.clickCount == 2, !isRecordingMode, let sel = selection, sel.contains(p),
-           let hitIdx = doc.hitIndex(at: p), case .text = doc.objects[hitIdx].payload {
-            doubleClickCopyGuard.reset()
-            beginTextEditing(at: p, existingIndex: hitIdx)
-            return
+        // 双击曲线中间锚点或引导线指针端点直接移除；双击已有文字标注直接重编辑（非破坏性）；空白处双击复制延后至 mouseUp 由 doubleClickCopyGuard 校验
+        if event.clickCount == 2, !isRecordingMode, let sel = selection, sel.contains(p) {
+            if let selIdx = selectedObjectIndex, doc.objects.indices.contains(selIdx) {
+                let hitH = doc.objects[selIdx].hitEditableHandle(at: p, radius: 10.0)
+                if case .curveAnchor(let anchorIdx) = hitH,
+                   let updated = doc.objects[selIdx].removingCurveAnchor(at: anchorIdx) {
+                    doubleClickCopyGuard.reset()
+                    hoveredAnnotationHandle = nil
+                    doc.modifyWithHistory(at: selIdx) { $0 = updated }
+                    updateToolbarLayout(); needsDisplay = true
+                    return
+                }
+                if hitH == .textTail, let updated = doc.objects[selIdx].removingTextTail() {
+                    doubleClickCopyGuard.reset()
+                    hoveredAnnotationHandle = nil
+                    doc.modifyWithHistory(at: selIdx) { $0 = updated }
+                    updateToolbarLayout(); needsDisplay = true
+                    return
+                }
+            }
+            if let hitIdx = doc.hitIndex(at: p), case .text = doc.objects[hitIdx].payload {
+                doubleClickCopyGuard.reset()
+                beginTextEditing(at: p, existingIndex: hitIdx)
+                return
+            }
         }
 
         if selection != nil { onSelectionActivated?(self) }
@@ -256,10 +275,9 @@ extension OverlayView {
         if sel.contains(p) {
             selectedObjectIndex = nil
             if let tool = activeTool {
-                if tool == .text { doubleClickCopyGuard.reset(); beginTextEditing(at: p) }
-                else if tool == .eraser { doubleClickCopyGuard.reset(); beginEraserDrag(at: p) }
+                if tool == .eraser { doubleClickCopyGuard.reset(); beginEraserDrag(at: p) }
                 else {
-                    if tool == .step {
+                    if tool == .step || tool == .text {
                         doubleClickCopyGuard.reset()
                     } else {
                         doubleClickCopyGuard.noteBlankInteriorMouseDown(
@@ -268,7 +286,7 @@ extension OverlayView {
                         )
                     }
                     dragOp = .drawingAnnotation(tool: tool, start: p)
-                    draftAnnotation = makeDraft(tool: tool, from: p, to: p, shift: false)
+                    draftAnnotation = (tool == .text) ? nil : makeDraft(tool: tool, from: p, to: p, shift: false)
                 }
             } else {
                 doubleClickCopyGuard.noteBlankInteriorMouseDown(
@@ -372,8 +390,11 @@ extension OverlayView {
             nextObj.translate(dx: clamped.x, dy: clamped.y)
             doc.updateWithoutHistory(at: index) { $0 = nextObj }
             dragOp = .movingAnnotation(index: index, startPoint: startPoint, initial: initial, moved: true)
-            if isSpot, let sel = selection { setNeedsDisplay(sel.insetBy(dx: -16, dy: -16)) }
-            else { setNeedsDisplay(oldB); setNeedsDisplay(nextObj.bounds.insetBy(dx: -20, dy: -20)) }
+            if isSpot, let sel = selection {
+                setNeedsDisplay(sel.insetBy(dx: -16, dy: -16).union(oldB).union(nextObj.bounds.insetBy(dx: -20, dy: -20)))
+            } else {
+                setNeedsDisplay(oldB); setNeedsDisplay(nextObj.bounds.insetBy(dx: -20, dy: -20))
+            }
             invalidateMagnifierMove(from: prevPt, to: p)
 
         case .resizingAnnotation(let index, let handle, let initial, _):
@@ -393,8 +414,11 @@ extension OverlayView {
             if case .text = resized.payload { syncStyleFromSelectedObject() }
             else if case .step = resized.payload, handle == .stepRadius { syncStyleFromSelectedObject() }
             dragOp = .resizingAnnotation(index: index, handle: handle, initial: initial, moved: true)
-            if isSpot, let sel = selection { setNeedsDisplay(sel.insetBy(dx: -110, dy: -48)) }
-            else { setNeedsDisplay(oldB); setNeedsDisplay(resized.bounds.insetBy(dx: -110, dy: -48)) }
+            if isSpot, let sel = selection {
+                setNeedsDisplay(sel.insetBy(dx: -110, dy: -48).union(oldB).union(resized.bounds.insetBy(dx: -110, dy: -48)))
+            } else {
+                setNeedsDisplay(oldB); setNeedsDisplay(resized.bounds.insetBy(dx: -110, dy: -48))
+            }
             invalidateMagnifierMove(from: prevPt, to: p)
         }
     }
@@ -446,6 +470,23 @@ extension OverlayView {
             updateToolbarLayout(); syncMagnifierView(); if let sel = selection { scheduleSilentBarcodeScan(for: sel) }
         case .drawingAnnotation(let tool, let start):
             let end = convert(event.locationInWindow, from: nil)
+            if tool == .text {
+                let clampedEnd = selection.map {
+                    CGPoint(x: min(max(end.x, $0.minX), $0.maxX), y: min(max(end.y, $0.minY), $0.maxY))
+                } ?? end
+                let dragged = hypot(clampedEnd.x - start.x, clampedEnd.y - start.y) >= AnnotationTextEditorChrome.calloutDragThreshold
+                let boxOrigin: CGPoint
+                let tail: CGPoint?
+                if dragged,
+                   case .text(let o, _, _, let t) = makeDraft(tool: .text, from: start, to: clampedEnd, shift: event.modifierFlags.contains(.shift)).payload {
+                    boxOrigin = o; tail = t
+                } else {
+                    boxOrigin = start; tail = nil
+                }
+                draftAnnotation = nil
+                beginTextEditing(at: boxOrigin, tail: tail)
+                return
+            }
             if let draft = draftAnnotation, !draft.isTrivial {
                 doubleClickCopyGuard.reset()
                 doc.append(draft)
@@ -514,32 +555,21 @@ extension OverlayView {
 
 // MARK: - 标注文字内联编辑与输入法处理
 
-private final class CapsuleAwareTextField: NSTextField {
-    var onToggleCapsule: (() -> Void)?
-
-    override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-        if flags == .command, event.charactersIgnoringModifiers?.lowercased() == "b" {
-            onToggleCapsule?()
-            return true
-        }
-        return super.performKeyEquivalent(with: event)
-    }
-}
-
 /// 覆盖层原位文本标注输入扩展（支持中文输入法、二次双击重编辑及 `⌘B` 一键切换圆角胶囊底色字）
 extension OverlayView {
     var isEditingText: Bool { textField != nil }
 
-    func beginTextEditing(at point: CGPoint, existingIndex: Int? = nil) {
+    func beginTextEditing(at point: CGPoint, existingIndex: Int? = nil, tail: CGPoint? = nil) {
         commitTextEditing()
         editingExistingIndex = existingIndex
 
         let initialText: String
         let origin: CGPoint
-        if let idx = existingIndex, case .text(let o, let s, _) = doc.objects[idx].payload {
+        let resolvedTail: CGPoint?
+        if let idx = existingIndex, case .text(let o, let s, _, let existingTail) = doc.objects[idx].payload {
             origin = o
             initialText = s
+            resolvedTail = existingTail
             let existingStyle = doc.objects[idx].style
             style.fontSize = existingStyle.fontSize
             style.color = existingStyle.color
@@ -548,27 +578,14 @@ extension OverlayView {
         } else {
             origin = point
             initialText = ""
+            resolvedTail = tail
         }
         editingTextOrigin = origin
+        editingTextTail = resolvedTail
 
-        let field = CapsuleAwareTextField(
-            frame: NSRect(
-                x: origin.x - 2,
-                y: origin.y - 2,
-                width: 240,
-                height: max(30, style.fontSize * 1.65)
-            )
-        )
+        let field = NSTextField(frame: NSRect(x: origin.x, y: origin.y, width: 120, height: 30))
         field.stringValue = initialText
-        field.placeholderString = style.textCapsule ? L("输入胶囊标签文字（⌘B 切换纯字）") : L("输入文字（⌘B 切胶囊底色）")
-        field.drawsBackground = true
-        field.isBordered = true
-        field.focusRingType = .exterior
-        field.wantsLayer = true
         field.delegate = self
-        field.onToggleCapsule = { [weak self] in
-            self?.toggleTextCapsuleMode()
-        }
         textField = field
         applyTextFieldVisualStyle()
         addSubview(field)
@@ -583,27 +600,38 @@ extension OverlayView {
 
     func applyTextFieldVisualStyle() {
         guard let field = textField else { return }
-        field.font = NSFont.systemFont(ofSize: style.fontSize, weight: .semibold)
-        field.layer?.cornerCurve = .continuous
-        if style.textCapsule {
-            let luma = 0.299 * Double(style.color.r) + 0.587 * Double(style.color.g) + 0.114 * Double(style.color.b)
-            field.backgroundColor = NSColor(cgColor: style.color.cgColor) ?? .systemRed
-            field.textColor = luma > 195.0 ? .black : .white
-            field.layer?.cornerRadius = 7
-        } else {
-            field.backgroundColor = MSnipUITheme.rgba(0x0000007A)
-            field.textColor = NSColor(cgColor: style.color.cgColor) ?? .systemRed
-            field.layer?.cornerRadius = 4
-        }
+        AnnotationTextEditorChrome.styleField(field, style: style, hasTail: editingTextTail != nil)
+        resizeTextFieldToFit()
+    }
+
+    func resizeTextFieldToFit() {
+        guard let field = textField, let origin = editingTextOrigin else { return }
+        let frames = AnnotationTextEditorChrome.layoutFrames(
+            text: field.stringValue,
+            origin: origin,
+            tail: editingTextTail,
+            style: style,
+            limit: selection ?? bounds
+        )
+        editingTextOuterBox = frames.outerLogical
+        field.frame = frames.fieldFrame
+        needsDisplay = true
+    }
+
+    func controlTextDidChange(_ obj: Notification) {
+        resizeTextFieldToFit()
     }
 
     func commitTextEditing() {
         guard let field = textField, let origin = editingTextOrigin else { return }
         let content = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
         let existing = editingExistingIndex
+        let tail = editingTextTail
         field.removeFromSuperview()
         textField = nil
         editingTextOrigin = nil
+        editingTextTail = nil
+        editingTextOuterBox = .zero
         editingExistingIndex = nil
         window?.makeFirstResponder(self)
 
@@ -618,12 +646,12 @@ extension OverlayView {
                     obj.style.color = style.color
                     obj.style.fontSize = style.fontSize
                     obj.style.textCapsule = style.textCapsule
-                    obj.payload = .text(origin: origin, content: content, measuredSize: measured)
+                    obj.payload = .text(origin: origin, content: content, measuredSize: measured, tail: tail)
                 }
                 selectedObjectIndex = idx
             } else {
                 let item = Annotation(
-                    payload: .text(origin: origin, content: content, measuredSize: measured),
+                    payload: .text(origin: origin, content: content, measuredSize: measured, tail: tail),
                     style: style
                 )
                 doc.append(item)
@@ -639,17 +667,36 @@ extension OverlayView {
     }
 
     func cancelTextEditing() {
+        let existing = editingExistingIndex
         textField?.removeFromSuperview()
         textField = nil
         editingTextOrigin = nil
+        editingTextTail = nil
+        editingTextOuterBox = .zero
         editingExistingIndex = nil
+        if let idx = existing, doc.objects.indices.contains(idx) {
+            let st = doc.objects[idx].style
+            style.fontSize = st.fontSize; style.color = st.color; style.textCapsule = st.textCapsule
+            toolbar.textCapsule = st.textCapsule; subbar.textCapsule = st.textCapsule
+            updateToolbarLayout()
+        }
         window?.makeFirstResponder(self)
         syncShortcutTipsView()
         needsDisplay = true
     }
 
     func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
+        if commandSelector == #selector(NSResponder.insertNewlineIgnoringFieldEditor(_:)) {
+            textView.insertNewlineIgnoringFieldEditor(nil)
+            resizeTextFieldToFit()
+            return true
+        }
         if commandSelector == #selector(insertNewline(_:)) {
+            if let flags = NSApp.currentEvent?.modifierFlags, !flags.intersection([.shift, .option]).isEmpty {
+                textView.insertNewlineIgnoringFieldEditor(nil)
+                resizeTextFieldToFit()
+                return true
+            }
             commitTextEditing()
             return true
         }

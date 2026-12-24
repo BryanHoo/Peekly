@@ -409,7 +409,7 @@ enum OverlayCursorKind: Equatable {
         case .topLeft, .bottomRight:      return .resizeDiagonalNWSE
         case .topRight, .bottomLeft:      return .resizeDiagonalNESW
         case .stepRadius:                 return .resizeDiagonalNWSE
-        case .startPoint, .endPoint, .stepTail: return .pointingHand
+        case .startPoint, .endPoint, .curveAnchor, .curveInsert, .stepTail, .textTail: return .pointingHand
         }
     }
 
@@ -447,7 +447,7 @@ enum AnnotationEditChrome {
             ctx.strokeEllipse(in: circle)
         } else {
             let hr = 3.2 / z
-            for hp in obj.editableHandles() {
+            for hp in obj.editableHandles() where !hp.handle.isGhostHandle {
                 let r = CGRect(x: hp.point.x - hr, y: hp.point.y - hr, width: hr * 2, height: hr * 2)
                 ctx.setFillColor(MSnipUITheme.rgba(0xFFFFFFEB).cgColor)
                 ctx.fillEllipse(in: r)
@@ -493,6 +493,22 @@ enum AnnotationEditChrome {
 
         for hp in obj.editableHandles() {
             let isHot = (activeHandle == hp.handle || hoveredHandle == hp.handle)
+            if hp.handle.isGhostHandle {
+                let hr = (isHot ? 5.0 : 3.7) / z
+                let r = CGRect(x: hp.point.x - hr, y: hp.point.y - hr, width: hr * 2, height: hr * 2)
+                ctx.setFillColor((isHot ? MSnipUITheme.accent : NSColor.white.withAlphaComponent(0.76)).cgColor)
+                ctx.fillEllipse(in: r)
+                ctx.setStrokeColor((isHot ? NSColor.white : MSnipUITheme.accent.withAlphaComponent(0.78)).cgColor)
+                ctx.setLineWidth((isHot ? 1.5 : 1.25) / z)
+                ctx.strokeEllipse(in: r)
+                let arm = (isHot ? 2.4 : 1.9) / z
+                ctx.setStrokeColor((isHot ? NSColor.white : MSnipUITheme.accent).cgColor)
+                ctx.setLineWidth(1.2 / z)
+                ctx.move(to: CGPoint(x: hp.point.x - arm, y: hp.point.y)); ctx.addLine(to: CGPoint(x: hp.point.x + arm, y: hp.point.y))
+                ctx.move(to: CGPoint(x: hp.point.x, y: hp.point.y - arm)); ctx.addLine(to: CGPoint(x: hp.point.x, y: hp.point.y + arm))
+                ctx.strokePath()
+                continue
+            }
             let hr = (isHot ? 5.6 : 4.6) / z
             let r = CGRect(x: hp.point.x - hr, y: hp.point.y - hr, width: hr * 2, height: hr * 2)
             ctx.saveGState()

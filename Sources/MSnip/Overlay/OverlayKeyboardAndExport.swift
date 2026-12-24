@@ -15,6 +15,10 @@ extension OverlayView {
     private var isEditingAnyInput: Bool { isEditingText || watermarkPanel.isEditingInput || cornerSlider.isEditingInput }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if isEditingText, event.modifierFlags.intersection([.shift, .control, .option, .command]) == .command,
+           event.charactersIgnoringModifiers?.lowercased() == "b" {
+            toggleTextCapsuleMode(); return true
+        }
         guard !isEditingAnyInput else { return super.performKeyEquivalent(with: event) }
         if let pCombo = activePinCombo, KeyCombo.from(event: event) == pCombo { exportAndFinish(mode: .pin); return true }
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
@@ -44,6 +48,12 @@ extension OverlayView {
         case "a": selection = bounds; return true
         case "o": runOCR(optionHeld: false); return true
         case "z", "y": performUndoRedo(isRedo: (letter == "y") || shift); return true
+        case "[", "]":
+            guard let idx = selectedObjectIndex,
+                  let nextIdx = doc.reorder(at: idx, forward: letter == "]", toExtreme: shift) else { return false }
+            selectedObjectIndex = nextIdx
+            updateToolbarLayout(); needsDisplay = true
+            return true
         default: return false
         }
     }
@@ -503,42 +513,12 @@ extension OverlayView {
     }
 
     func makeDraft(tool: ToolKind, from a: CGPoint, to b: CGPoint, shift: Bool) -> Annotation {
-        let endForBox = shift ? Geometry.squareConstrainedEnd(from: a, to: b) : b
-        let endForLine = shift ? Geometry.angleSnappedEnd(from: a, to: b) : b
-        let payload: AnnotationPayload
-        switch tool {
-        case .rect:
-            payload = .rect(Geometry.normalizedRect(from: a, to: endForBox))
-        case .ellipse:
-            payload = .ellipse(Geometry.normalizedRect(from: a, to: endForBox))
-        case .mosaic:
-            payload = .mosaic(Geometry.normalizedRect(from: a, to: b))
-        case .gaussianBlur:
-            payload = .gaussianBlur(Geometry.normalizedRect(from: a, to: b))
-        case .spotlight:
-            payload = .spotlight(Geometry.normalizedRect(from: a, to: endForBox))
-        case .arrow:
-            payload = .arrow(from: a, to: endForLine)
-        case .line:
-            payload = .line(from: a, to: endForLine)
-        case .pen:
-            payload = .pen(points: [a, b])
-        case .highlighter:
-            payload = .highlighter(points: [a, endForLine])
-        case .step:
-            let stepNum: Int
-            if let existing = draftAnnotation, case .step(_, _, let n) = existing.payload {
-                stepNum = n
-            } else {
-                stepNum = doc.nextStepNumber()
-            }
-            let dist = hypot(endForLine.x - a.x, endForLine.y - a.y)
-            let tail = dist >= (style.stepBadgeRadius + 6.0) ? endForLine : nil
-            payload = .step(center: a, tail: tail, number: stepNum)
-        case .text, .eraser:
-            payload = .text(origin: a, content: "", measuredSize: .zero)
-        }
-        return Annotation(payload: payload, style: style)
+        let existingStep: Int? = if case .step(_, _, let n) = draftAnnotation?.payload { n } else { nil }
+        return Annotation.makeDraft(
+            tool: tool, from: a, to: b, shift: shift, style: style,
+            limit: selection ?? bounds, nextStepNumber: doc.nextStepNumber(),
+            existingStepNumber: existingStep, calloutThreshold: AnnotationTextEditorChrome.calloutDragThreshold
+        )
     }
 
     // MARK: - Cursor 1px Warp & PixPin Edge Fine-Tuning
@@ -574,14 +554,14 @@ extension OverlayView {
         toolbar.lineWidth = w
         subbar.lineWidth = w
         applyTextFieldVisualStyle()
-        if let selIdx = selectedObjectIndex {
+        if !isEditingText, let selIdx = selectedObjectIndex {
             doc.modifyWithHistory(at: selIdx) {
                 $0.style.lineWidth = style.lineWidth
                 $0.style.fontSize = style.fontSize
                 $0.style.mosaicBlockSize = style.mosaicBlockSize
-                if case .text(let origin, let content, _) = $0.payload {
+                if case .text(let origin, let content, _, let tail) = $0.payload {
                     let newSz = AnnotationRenderer.measureText(content, fontSize: $0.style.fontSize, capsule: $0.style.textCapsule)
-                    $0.payload = .text(origin: origin, content: content, measuredSize: newSz)
+                    $0.payload = .text(origin: origin, content: content, measuredSize: newSz, tail: tail)
                 }
             }
         }

@@ -11,19 +11,20 @@ public enum AnnotationRenderer {
     }
 
     /// 测量文本在给定字号与样式（纯字/胶囊底色块）下的排版尺寸（供命中框与布局缓存）
-    public static func measureText(_ text: String, fontSize: CGFloat, capsule: Bool = false) -> CGSize {
+    public static func measureText(_ text: String, fontSize: CGFloat, capsule: Bool = false, maxWidth: CGFloat = 2000) -> CGSize {
         let attrs = textAttributes(color: RGBAColor(255, 255, 255), fontSize: fontSize)
+        let padX: CGFloat = capsule ? max(9.0, round(fontSize * 0.52)) : 2.0
+        let padY: CGFloat = capsule ? max(5.0, round(fontSize * 0.28)) : 1.0
+        let innerMaxW = max(20.0, maxWidth - padX * 2)
         let size = (text as NSString).boundingRect(
-            with: CGSize(width: 2000, height: 2000),
+            with: CGSize(width: innerMaxW, height: 2000),
             options: [.usesLineFragmentOrigin, .usesFontLeading],
             attributes: attrs
         ).size
         if capsule {
-            let padX = max(9.0, round(fontSize * 0.52))
-            let padY = max(5.0, round(fontSize * 0.28))
             return CGSize(width: ceil(max(24, size.width + padX * 2)), height: ceil(max(fontSize * 1.5, size.height + padY * 2)))
         }
-        return CGSize(width: ceil(max(12, size.width + 4)), height: ceil(max(fontSize * 1.25, size.height + 2)))
+        return CGSize(width: ceil(max(12, size.width + padX * 2)), height: ceil(max(fontSize * 1.25, size.height + padY * 2)))
     }
 
     /// 在已翻转为「左上角原点」的 `CGContext` 上绘制全部标注与草稿
@@ -61,14 +62,17 @@ public enum AnnotationRenderer {
     }
 
     private static func drawSpotlightMask(in ctx: CGContext, area: CGRect, cutouts: [CGRect]) {
+        let outer = area.insetBy(dx: -2, dy: -2)
         ctx.saveGState()
-        ctx.setFillColor(CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.48))
-        ctx.addRect(area.insetBy(dx: -2, dy: -2))
+        // 逐块以 even-odd 反向裁切，确保多块聚光灯互相重叠移动时交集始终保持高亮不反黑
         for r in cutouts {
             let cr = min(6.0, min(r.width, r.height) * 0.2)
+            ctx.addRect(outer)
             ctx.addPath(CGPath(roundedRect: r, cornerWidth: cr, cornerHeight: cr, transform: nil))
+            ctx.clip(using: .evenOdd)
         }
-        ctx.fillPath(using: .evenOdd)
+        ctx.setFillColor(CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.48))
+        ctx.fill(outer)
         ctx.restoreGState()
     }
 
@@ -90,31 +94,38 @@ public enum AnnotationRenderer {
         switch item.payload {
         case .rect(let rect):
             let path = CGPath(roundedRect: rect, cornerWidth: 3, cornerHeight: 3, transform: nil)
+            if item.style.shapeStyle == .filled {
+                ctx.saveGState()
+                ctx.setAlpha(0.24)
+                ctx.addPath(path)
+                ctx.fillPath()
+                ctx.restoreGState()
+            }
+            AnnotationCurve.applyAnnotationShadow(in: ctx)
+            if item.style.shapeStyle == .dashed {
+                ctx.setLineDash(phase: 0, lengths: AnnotationCurve.dashLengths(for: item.style.lineWidth))
+            }
             ctx.addPath(path)
             ctx.strokePath()
 
         case .ellipse(let rect):
+            if item.style.shapeStyle == .filled {
+                ctx.saveGState()
+                ctx.setAlpha(0.24)
+                ctx.fillEllipse(in: rect)
+                ctx.restoreGState()
+            }
+            AnnotationCurve.applyAnnotationShadow(in: ctx)
+            if item.style.shapeStyle == .dashed {
+                ctx.setLineDash(phase: 0, lengths: AnnotationCurve.dashLengths(for: item.style.lineWidth))
+            }
             ctx.strokeEllipse(in: rect)
 
-        case .line(let from, let to):
-            ctx.move(to: from)
-            ctx.addLine(to: to)
-            ctx.strokePath()
+        case .line(let from, let to, let anchors):
+            AnnotationCurve.drawLine(from: from, to: to, anchors: anchors, style: item.style, in: ctx)
 
-        case .arrow(let from, let to):
-            if let geom = Geometry.arrowGeometry(from: from, to: to, lineWidth: item.style.lineWidth) {
-                ctx.setLineCap(.butt)
-                ctx.move(to: from)
-                ctx.addLine(to: geom.shaftEnd)
-                ctx.strokePath()
-
-                ctx.beginPath()
-                ctx.move(to: geom.headPoints[0])
-                ctx.addLine(to: geom.headPoints[1])
-                ctx.addLine(to: geom.headPoints[2])
-                ctx.closePath()
-                ctx.fillPath()
-            }
+        case .arrow(let from, let to, let anchors):
+            AnnotationCurve.drawArrow(from: from, to: to, anchors: anchors, style: item.style, in: ctx)
 
         case .pen(let pts):
             AnnotationEffectsRenderer.drawSmoothStroke(points: pts, in: ctx)
@@ -133,8 +144,23 @@ public enum AnnotationRenderer {
             ctx.setLineWidth(1.5)
             ctx.addPath(CGPath(roundedRect: rect, cornerWidth: cr, cornerHeight: cr, transform: nil)); ctx.strokePath()
 
-        case .text(let origin, let content, let measured):
-            if item.style.textCapsule {
+        case .text(let origin, let content, let measured, let tail):
+            let box = CGRect(origin: origin, size: CGSize(width: max(20, measured.width), height: max(20, measured.height)))
+            if let tail {
+                AnnotationCurve.drawTextCalloutLeader(box: box, tail: tail, style: item.style, in: ctx)
+            }
+            if content.isEmpty {
+                guard tail != nil else { break }
+                // 拖拽拉出引导线草稿时的轻柔虚线文本框占位预览
+                ctx.saveGState()
+                ctx.setFillColor(item.style.color.cgColor.copy(alpha: item.style.textCapsule ? 0.28 : 0.10) ?? item.style.color.cgColor)
+                let p = CGPath(roundedRect: box, cornerWidth: 7, cornerHeight: 7, transform: nil)
+                ctx.addPath(p); ctx.fillPath()
+                ctx.setStrokeColor(item.style.color.cgColor)
+                ctx.setLineWidth(1.25); ctx.setLineDash(phase: 0, lengths: [4, 3])
+                ctx.addPath(p); ctx.strokePath()
+                ctx.restoreGState()
+            } else if item.style.textCapsule {
                 AnnotationEffectsRenderer.drawCapsuleText(content, at: origin, measuredSize: measured, style: item.style, in: ctx)
             } else {
                 drawText(content, at: origin, style: item.style, in: ctx)
@@ -248,13 +274,19 @@ public enum AnnotationRenderer {
             blue: CGFloat(color.b) / 255.0,
             alpha: CGFloat(color.a) / 255.0
         )
+        let luma = 0.299 * Double(color.r) + 0.587 * Double(color.g) + 0.114 * Double(color.b)
+        let outline = luma < 72.0
+            ? NSColor.white.withAlphaComponent(0.78)
+            : NSColor.black.withAlphaComponent(0.55)
         let shadow = NSShadow()
-        shadow.shadowColor = NSColor.black.withAlphaComponent(0.55)
+        shadow.shadowColor = NSColor.black.withAlphaComponent(0.45)
         shadow.shadowOffset = NSSize(width: 0, height: -1)
-        shadow.shadowBlurRadius = 2.0
+        shadow.shadowBlurRadius = 2.2
         return [
             .font: NSFont.systemFont(ofSize: fontSize, weight: .semibold),
             .foregroundColor: nsColor,
+            .strokeColor: outline,
+            .strokeWidth: -2.0,
             .shadow: shadow
         ]
     }

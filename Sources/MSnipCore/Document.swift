@@ -131,6 +131,48 @@ public struct AnnotationDocument: Sendable {
         objects.removeAll()
     }
 
+    /// 调整标注图层叠放顺序（`forward`: true 上移/置顶, false 下移/置底），返回移动后的新下标
+    @discardableResult
+    public mutating func reorder(at index: Int, forward: Bool, toExtreme: Bool = false) -> Int? {
+        guard objects.indices.contains(index) else { return nil }
+        let target: Int
+        if forward {
+            target = toExtreme ? (objects.count - 1) : min(objects.count - 1, index + 1)
+        } else {
+            target = toExtreme ? 0 : max(0, index - 1)
+        }
+        guard target != index else { return nil }
+        pushUndo(objects)
+        let item = objects.remove(at: index)
+        objects.insert(item, at: target)
+        return target
+    }
+
+    /// 批量写入离线识别到的隐私敏感框（合并为单步 Undo 事务，供截图、贴图与拼图编辑器共用）
+    public mutating func appendRedactionBoxes(
+        _ normBoxes: [CGRect],
+        in area: CGRect,
+        useBlur: Bool,
+        style: AnnotationStyle
+    ) {
+        guard !normBoxes.isEmpty else { return }
+        beginTransaction()
+        var next = objects
+        for nb in normBoxes {
+            let r = CGRect(
+                x: area.minX + nb.minX * area.width,
+                y: area.minY + (1.0 - nb.maxY) * area.height,
+                width: nb.width * area.width,
+                height: nb.height * area.height
+            ).insetBy(dx: -3, dy: -2).intersection(area)
+            if r.width >= 4, r.height >= 4 {
+                next.append(Annotation(payload: useBlur ? .gaussianBlur(r) : .mosaic(r), style: style))
+            }
+        }
+        replaceObjectsWithoutHistory(next)
+        commitTransaction(changed: true)
+    }
+
     /// 从上层到下层（逆序）查找命中点 `p` 的标注下标
     public func hitIndex(at point: CGPoint, tolerance: CGFloat = 6.0) -> Int? {
         for idx in objects.indices.reversed() where objects[idx].hitTest(point, tolerance: tolerance) {

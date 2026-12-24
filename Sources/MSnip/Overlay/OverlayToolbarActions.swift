@@ -6,7 +6,10 @@ import MSnipCore
 /// 覆盖层响应悬浮工具栏、二级样式栏及页内功能动作扩展
 extension OverlayView {
     func handleToolbarAction(_ action: ToolbarView.Action) {
-        commitTextEditing()
+        switch action {
+        case .toggleTextCapsule, .selectColor, .selectStroke: break
+        default: commitTextEditing()
+        }
         if case .save = action {} else if isSaveMenuVisible {
             isSaveMenuVisible = false
         }
@@ -21,11 +24,15 @@ extension OverlayView {
             updateToolbarLayout()
         case .toggleTextCapsule:
             toggleTextCapsuleMode()
+        case .selectArrowStyle, .toggleDashed, .selectShapeStyle:
+            action.applyStyle(to: &style, document: &doc, selection: selectedObjectIndex)
+            updateToolbarLayout()
+            needsDisplay = true
         case .selectColor(let idx):
             eyedropperActive = false
             customPickedColor = nil
             colorIndex = idx
-            if let selIdx = selectedObjectIndex {
+            if !isEditingText, let selIdx = selectedObjectIndex {
                 doc.modifyWithHistory(at: selIdx) { $0.style.color = style.color }
             }
             applyTextFieldVisualStyle()
@@ -140,7 +147,7 @@ extension OverlayView {
         toolbar.textCapsule = style.textCapsule
         subbar.textCapsule = style.textCapsule
         applyTextFieldVisualStyle()
-        if let idx = selectedObjectIndex, case .text(let origin, let content, _) = doc.objects[idx].payload {
+        if !isEditingText, let idx = selectedObjectIndex, case .text(let origin, let content, _, let tail) = doc.objects[idx].payload {
             let newCap = !doc.objects[idx].style.textCapsule
             style.textCapsule = newCap
             toolbar.textCapsule = newCap
@@ -148,7 +155,7 @@ extension OverlayView {
             let sz = AnnotationRenderer.measureText(content, fontSize: doc.objects[idx].style.fontSize, capsule: newCap)
             doc.modifyWithHistory(at: idx) {
                 $0.style.textCapsule = newCap
-                $0.payload = .text(origin: origin, content: content, measuredSize: sz)
+                $0.payload = .text(origin: origin, content: content, measuredSize: sz, tail: tail)
             }
         }
         onCapsuleChanged?(style.textCapsule)
@@ -239,21 +246,7 @@ extension OverlayView {
                 ToastHUD.show(message: L("选区内未检测到 API Key、邮箱、手机号、身份证或 IP"))
                 return
             }
-            self.doc.beginTransaction()
-            var nextObjs = self.doc.objects
-            for nb in normBoxes {
-                let rawR = CGRect(
-                    x: activeSel.minX + nb.minX * activeSel.width,
-                    y: activeSel.minY + (1.0 - nb.maxY) * activeSel.height,
-                    width: nb.width * activeSel.width,
-                    height: nb.height * activeSel.height
-                ).insetBy(dx: -3, dy: -2).intersection(activeSel)
-                guard rawR.width >= 4, rawR.height >= 4 else { continue }
-                let payload: AnnotationPayload = useBlur ? .gaussianBlur(rawR) : .mosaic(rawR)
-                nextObjs.append(Annotation(payload: payload, style: curStyle))
-            }
-            self.doc.replaceObjectsWithoutHistory(nextObjs)
-            self.doc.commitTransaction(changed: true)
+            self.doc.appendRedactionBoxes(normBoxes, in: activeSel, useBlur: useBlur, style: curStyle)
             self.updateToolbarLayout()
             self.needsDisplay = true
             ToastHUD.show(message: L("✓ 已一键遮盖 %@ 处隐私敏感信息（可按 ⌘Z 撤回）", normBoxes.count))

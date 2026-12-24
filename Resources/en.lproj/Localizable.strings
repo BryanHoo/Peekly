@@ -1327,8 +1327,9 @@
 "配置翻译接口 ›" = "Set Up Translation ›";
 
 /* Overlay/OverlayInteraction.swift */
-"输入胶囊标签文字（⌘B 切换纯字）" = "Label text (⌘B for plain text)";
-"输入文字（⌘B 切胶囊底色）" = "Type text (⌘B for a label background)";
+"输入胶囊标签（⇧↩ 换行 · ⌘B 切纯字）" = "Label text (⇧↩ new line · ⌘B plain)";
+"输入文字（⇧↩ 换行 · ⌘B 切胶囊底）" = "Type text (⇧↩ new line · ⌘B label)";
+"输入备注" = "Add note";
 
 /* Overlay/OverlayKeyboardAndExport.swift */
 "已复制划选文字" = "Copied the selected text";
@@ -1382,7 +1383,7 @@
 "形状：矩形 (%@) / 椭圆 (⇧%@) / 聚光灯高亮" = "Shapes: rectangle (%@) / ellipse (⇧%@) / spotlight";
 "画笔 (%@) / 荧光笔 (⇧%@) / 直线 (4)" = "Pen (%@) / highlighter (⇧%@) / line (4)";
 "箭头指示 (%@)" = "Arrow (%@)";
-"文字标注 (%@ · 按 %@ 切胶囊底色)" = "Text (%@ · %@ toggles the label background)";
+"文字标注 (%@ · 拖拽可拉出引导线 · %@ 切胶囊底)" = "Text (%@ · drag for a callout leader · %@ label)";
 "步骤序号 ①②③ (%@ · 拖拽可拉出箭头)" = "Step numbers ①②③ (%@ · drag to add an arrow)";
 "马赛克 (%@) / 高斯毛玻璃 (⇧%@)" = "Mosaic (%@) / blur (⇧%@)";
 "橡皮擦：点击或涂抹擦除标注 (%@)" = "Eraser: click or brush over annotations (%@)";
@@ -1411,6 +1412,15 @@
 "直线 (4)" = "Line (4)";
 "像素马赛克 (M)" = "Mosaic (M)";
 "高斯毛玻璃 (⇧M)" = "Blur (⇧M)";
+"实线空心框" = "Solid outline";
+"虚线框" = "Dashed outline";
+"半透明填充" = "Tinted fill";
+"经典实心箭头（选中后拖中点可弯成曲线）" = "Classic arrow (drag midpoint to curve)";
+"渐宽实心箭头（选中后拖中点可弯成曲线）" = "Tapered arrow (drag midpoint to curve)";
+"纤细开放箭头（选中后拖中点可弯成曲线）" = "Open V arrow (drag midpoint to curve)";
+"双向箭头（选中后拖中点可弯成曲线）" = "Double-headed arrow (drag midpoint to curve)";
+"切换实线 / 虚线箭杆" = "Toggle solid / dashed shaft";
+"切换实线 / 虚线（选中后拖中点可弯成曲线）" = "Toggle solid / dashed (drag midpoint to curve)";
 "切换圆角胶囊底色标签 (K / ⌘B)" = "Toggle the rounded label background (K / ⌘B)";
 "胶囊底" = "Pill";
 "小号 (2)" = "Small (2)";
@@ -1477,8 +1487,6 @@
 "将标注后的成品贴到桌面" = "Pin the result to the desktop";
 "保存标注后的高清图片 (⌘S)" = "Save the result (⌘S)";
 "应用当前修改并返回 (↩)" = "Apply changes and go back (↩)";
-"未检测到敏感信息" = "No sensitive info found";
-"✓ 已自动遮盖 %@ 处隐私信息" = "✓ Redacted %@ item(s)";
 "应用修改" = "Apply Changes";
 "拼图参数已调整，原合成标注已暂存" = "Layout changed · Your collage annotations are set aside";
 "恢复标注 ›" = "Restore Annotations ›";

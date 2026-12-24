@@ -8,6 +8,9 @@ final class ToolbarView: NSView, SurfaceRefreshable {
     enum Action {
         case selectTool(ToolKind?)
         case toggleTextCapsule
+        case selectArrowStyle(ArrowStyle)
+        case toggleDashed
+        case selectShapeStyle(ShapeStyle)
         case selectColor(Int)
         case toggleEyedropper
         case selectStroke(CGFloat)
@@ -34,11 +37,21 @@ final class ToolbarView: NSView, SurfaceRefreshable {
         case confirmCopy
     }
 
+    enum ItemVisual {
+        case divider
+        case icon(symbol: String, active: Bool, tint: NSColor, hoverTint: NSColor?)
+        case groupedTool(symbol: String, hasChevron: Bool, active: Bool)
+        case saveChevron
+        case primaryConfirm(label: String, symW: CGFloat, textW: CGFloat)
+        case recordingFormat(label: String, active: Bool)
+        case beginRecording(label: String, textW: CGFloat)
+    }
+
     struct HitItem {
         let rect: CGRect
         let tooltip: String
         let enabled: Bool
-        let draw: (CGContext, CGRect, Bool) -> Void
+        let visual: ItemVisual
         let action: Action
     }
 
@@ -47,13 +60,13 @@ final class ToolbarView: NSView, SurfaceRefreshable {
 
     var activeTool: ToolKind? {
         didSet {
-            if let t = activeTool { rememberGroupChoice(t) }
+            if oldValue != activeTool, let t = activeTool { rememberGroupChoice(t) }
             if oldValue != activeTool { markItemsDirty() }
         }
     }
     var lastShapeTool: ToolKind = .rect
     var lastBrushTool: ToolKind = .pen
-    var lastRedactTool: ToolKind = .mosaic
+    var lastRedactTool: ToolKind = UserDefaults.standard.bool(forKey: "annotation.blur") ? .gaussianBlur : .mosaic
 
     var textCapsule: Bool = false { didSet { if oldValue != textCapsule { markItemsDirty() } } }
     var inPlaceTranslateActive: Bool = false { didSet { if oldValue != inPlaceTranslateActive { markItemsDirty() } } }
@@ -121,7 +134,9 @@ final class ToolbarView: NSView, SurfaceRefreshable {
         switch tool {
         case .rect, .ellipse, .spotlight: lastShapeTool = tool
         case .pen, .highlighter, .line: lastBrushTool = tool
-        case .mosaic, .gaussianBlur: lastRedactTool = tool
+        case .mosaic, .gaussianBlur:
+            lastRedactTool = tool
+            UserDefaults.standard.set(tool == .gaussianBlur, forKey: "annotation.blur")
         default: break
         }
     }
@@ -292,9 +307,47 @@ final class ToolbarView: NSView, SurfaceRefreshable {
         }
 
         for (i, item) in items.enumerated() where item.rect.insetBy(dx: -4, dy: -4).intersects(dirtyRect) {
-            item.draw(ctx, item.rect, hoveredIndex == i)
+            Self.drawHitItem(item, hovered: hoveredIndex == i, in: ctx)
         }
         ctx.restoreGState()
+    }
+
+    @inline(never)
+    static func drawHitItem(_ item: HitItem, hovered hov: Bool, in ctx: CGContext) {
+        let r = item.rect
+        switch item.visual {
+        case .divider:
+            ctx.setFillColor(MSnipUITheme.borderHairline.cgColor)
+            ctx.fill(r)
+        case .icon(let symbol, let active, let tint, let hoverTint):
+            drawButtonBg(ctx: ctx, rect: r, active: active, hovered: hov && item.enabled)
+            drawToolbarIcon(symbol, in: r, alpha: item.enabled ? 0.96 : 0.30, tint: hov && item.enabled ? (hoverTint ?? tint) : tint)
+        case .groupedTool(let symbol, let hasChevron, let active):
+            drawButtonBg(ctx: ctx, rect: r, active: active, hovered: hov)
+            let iconRect = hasChevron ? CGRect(x: r.minX + 4, y: r.minY, width: 19, height: r.height) : r
+            drawToolbarIcon(symbol, in: iconRect, alpha: 0.96, tint: active ? accentBlue : inkDark)
+            if hasChevron { drawSmallChevron(ctx: ctx, x: r.maxX - 8.0, centerY: r.midY + 0.5, active: active) }
+        case .saveChevron:
+            drawButtonBg(ctx: ctx, rect: r, active: false, hovered: hov)
+            drawSmallChevron(ctx: ctx, x: r.midX - 1.0, centerY: r.midY + 0.5, active: hov)
+        case .primaryConfirm(let label, let symW, let textW):
+            MSnipUITheme.drawPrimaryCTA(ctx: ctx, rect: r, radius: 5.8, hovered: hov)
+            let gap: CGFloat = 4.5
+            let sx = GeekTheme.snap(r.midX - (symW + gap + textW) * 0.5)
+            ctx.saveGState()
+            ctx.setShadow(offset: CGSize(width: 0, height: 0.5), blur: 0.8, color: MSnipUITheme.rgba(0x00000024).cgColor)
+            GeekTheme.drawSymbol("checkmark", pointSize: 10.5, weight: .semibold, in: CGRect(x: sx, y: r.minY, width: symW, height: r.height), alpha: 0.98, tint: .white)
+            GeekTheme.drawText(label, in: CGRect(x: sx + symW + gap, y: r.minY, width: textW + 2, height: r.height), font: .systemFont(ofSize: 12.0, weight: .medium), color: .white)
+            ctx.restoreGState()
+        case .recordingFormat(let label, let active):
+            drawButtonBg(ctx: ctx, rect: r, active: active, hovered: hov)
+            GeekTheme.drawText(label, in: r, font: .monospacedDigitSystemFont(ofSize: 12, weight: .semibold), color: active ? accentBlue : MSnipUITheme.inkSecondary, align: .center)
+        case .beginRecording(let label, let tw):
+            MSnipUITheme.drawPrimaryCTA(ctx: ctx, rect: r, radius: 5.5, color: MSnipUITheme.danger, hovered: hov)
+            let sx = GeekTheme.snap(r.midX - (7.0 + 6.0 + tw) * 0.5)
+            MSnipUITheme.drawStatusDot(ctx: ctx, center: CGPoint(x: sx + 3.5, y: r.midY), color: .white, halo: false)
+            GeekTheme.drawText(label, in: CGRect(x: sx + 13, y: r.minY, width: tw + 2, height: r.height), font: .systemFont(ofSize: 12, weight: .semibold), color: .white)
+        }
     }
 }
 
@@ -449,16 +502,11 @@ extension ToolbarView {
             let active = (recordingFormat == fmt)
             let rect = CGRect(x: x, y: y, width: 42, height: h)
             x += 44
-            list.append(HitItem(rect: rect, tooltip: L("录屏输出格式：%@", fmt.badgeTitle), enabled: true, draw: { ctx, r, hov in
-                Self.drawButtonBg(ctx: ctx, rect: r, active: active, hovered: hov)
-                GeekTheme.drawText(
-                    fmt.badgeTitle,
-                    in: r,
-                    font: .monospacedDigitSystemFont(ofSize: 12, weight: .semibold),
-                    color: active ? Self.accentBlue : MSnipUITheme.inkSecondary,
-                    align: .center
-                )
-            }, action: .selectRecordingFormat(fmt)))
+            list.append(HitItem(
+                rect: rect, tooltip: L("录屏输出格式：%@", fmt.badgeTitle), enabled: true,
+                visual: .recordingFormat(label: fmt.badgeTitle, active: active),
+                action: .selectRecordingFormat(fmt)
+            ))
         }
         let hudTip = recordingHUDEnabled
             ? L("已开启：录屏显示点击波纹与按键提示（点击关闭）")
@@ -476,11 +524,232 @@ extension ToolbarView {
         let recW = max(88, ceil(7.0 + 6.0 + tw + 18))
         let recRect = CGRect(x: x + 2, y: y, width: recW, height: h)
         x += 2 + recW
-        list.append(HitItem(rect: recRect, tooltip: L("开始录制当前选区 (↩ / 双击选区)"), enabled: true, draw: { ctx, r, hov in
-            MSnipUITheme.drawPrimaryCTA(ctx: ctx, rect: r, radius: 5.5, color: MSnipUITheme.danger, hovered: hov)
-            let sx = GeekTheme.snap(r.midX - (7.0 + 6.0 + tw) * 0.5)
-            MSnipUITheme.drawStatusDot(ctx: ctx, center: CGPoint(x: sx + 3.5, y: r.midY), color: .white, halo: false)
-            GeekTheme.drawText(label, in: CGRect(x: sx + 13, y: r.minY, width: tw + 2, height: r.height), font: font, color: .white)
-        }, action: .confirmBeginRecording))
+        list.append(HitItem(
+            rect: recRect, tooltip: L("开始录制当前选区 (↩ / 双击选区)"), enabled: true,
+            visual: .beginRecording(label: label, textW: tw),
+            action: .confirmBeginRecording
+        ))
+    }
+
+    static func drawArrowStyleGlyph(_ kind: ArrowStyle, in rect: CGRect, tint: NSColor, ctx: CGContext) {
+        let a = CGPoint(x: rect.midX - 5.2, y: rect.midY + 5.0)
+        let b = CGPoint(x: rect.midX + 5.2, y: rect.midY - 5.0)
+        ctx.saveGState()
+        ctx.setStrokeColor(tint.cgColor); ctx.setFillColor(tint.cgColor)
+        ctx.setLineCap(.round); ctx.setLineJoin(.round)
+        switch kind {
+        case .tapered:
+            let ta = CGPoint(x: rect.midX - 5.6, y: rect.midY + 5.4)
+            let tb = CGPoint(x: rect.midX + 5.6, y: rect.midY - 5.4)
+            let dx = tb.x - ta.x, dy = tb.y - ta.y, len = max(1, hypot(dx, dy))
+            let ux = dx / len, uy = dy / len, px = -uy, py = ux
+            let wingBase = CGPoint(x: tb.x - ux * 6.0, y: tb.y - uy * 6.0)
+            let neck = CGPoint(x: tb.x - ux * 4.3, y: tb.y - uy * 4.3)
+            ctx.beginPath()
+            ctx.move(to: CGPoint(x: ta.x + px * 0.35, y: ta.y + py * 0.35))
+            ctx.addLine(to: CGPoint(x: neck.x + px * 1.35, y: neck.y + py * 1.35))
+            ctx.addLine(to: CGPoint(x: wingBase.x + px * 3.1, y: wingBase.y + py * 3.1))
+            ctx.addLine(to: tb)
+            ctx.addLine(to: CGPoint(x: wingBase.x - px * 3.1, y: wingBase.y - py * 3.1))
+            ctx.addLine(to: CGPoint(x: neck.x - px * 1.35, y: neck.y - py * 1.35))
+            ctx.addLine(to: CGPoint(x: ta.x - px * 0.35, y: ta.y - py * 0.35))
+            ctx.closePath(); ctx.fillPath()
+        case .classic:
+            ctx.setLineWidth(1.55)
+            ctx.move(to: a); ctx.addLine(to: CGPoint(x: b.x - 2.6, y: b.y + 2.6)); ctx.strokePath()
+            ctx.move(to: b); ctx.addLine(to: CGPoint(x: b.x - 5.6, y: b.y + 0.8)); ctx.addLine(to: CGPoint(x: b.x - 0.8, y: b.y + 5.6))
+            ctx.closePath(); ctx.fillPath()
+        case .openV:
+            ctx.setLineWidth(1.55)
+            ctx.move(to: a); ctx.addLine(to: b); ctx.strokePath()
+            ctx.move(to: CGPoint(x: b.x - 5.2, y: b.y + 0.5)); ctx.addLine(to: b); ctx.addLine(to: CGPoint(x: b.x - 0.5, y: b.y + 5.2))
+            ctx.strokePath()
+        case .double:
+            ctx.setLineWidth(1.45)
+            ctx.move(to: CGPoint(x: a.x + 2.5, y: a.y - 2.5)); ctx.addLine(to: CGPoint(x: b.x - 2.5, y: b.y + 2.5)); ctx.strokePath()
+            ctx.move(to: b); ctx.addLine(to: CGPoint(x: b.x - 4.8, y: b.y + 0.6)); ctx.addLine(to: CGPoint(x: b.x - 0.6, y: b.y + 4.8))
+            ctx.closePath(); ctx.fillPath()
+            ctx.move(to: a); ctx.addLine(to: CGPoint(x: a.x + 4.8, y: a.y - 0.6)); ctx.addLine(to: CGPoint(x: a.x + 0.6, y: a.y - 4.8))
+            ctx.closePath(); ctx.fillPath()
+        }
+        ctx.restoreGState()
+    }
+
+    static func drawDashGlyph(in rect: CGRect, tint: NSColor, ctx: CGContext) {
+        ctx.saveGState()
+        ctx.setStrokeColor(tint.cgColor)
+        ctx.setLineWidth(1.75); ctx.setLineCap(.round)
+        ctx.setLineDash(phase: 0, lengths: [2.8, 2.6])
+        ctx.move(to: CGPoint(x: rect.midX - 6.0, y: rect.midY))
+        ctx.addLine(to: CGPoint(x: rect.midX + 6.0, y: rect.midY))
+        ctx.strokePath()
+        ctx.restoreGState()
+    }
+
+    static func drawShapeStyleGlyph(_ kind: ShapeStyle, isEllipse: Bool, in rect: CGRect, tint: NSColor, ctx: CGContext) {
+        let box = isEllipse
+            ? CGRect(x: rect.midX - 5.2, y: rect.midY - 5.2, width: 10.4, height: 10.4)
+            : CGRect(x: rect.midX - 5.8, y: rect.midY - 4.4, width: 11.6, height: 8.8)
+        let path = isEllipse
+            ? CGPath(ellipseIn: box, transform: nil)
+            : CGPath(roundedRect: box, cornerWidth: 2.0, cornerHeight: 2.0, transform: nil)
+        ctx.saveGState()
+        if kind == .filled {
+            ctx.setFillColor(tint.withAlphaComponent(0.32).cgColor)
+            ctx.addPath(path); ctx.fillPath()
+        }
+        ctx.setStrokeColor(tint.cgColor); ctx.setLineWidth(1.4)
+        if kind == .dashed { ctx.setLineDash(phase: 0, lengths: [2.6, 2.1]) }
+        ctx.addPath(path); ctx.strokePath()
+        ctx.restoreGState()
+    }
+}
+
+/// 所见即所得无框文字输入与 1Capture 风格引导线备注实时背景绘制（截图覆盖层、贴图与内嵌拼图编辑器共用）
+@MainActor
+enum AnnotationTextEditorChrome {
+    static let calloutDragThreshold: CGFloat = 10.0
+
+    static func placeholder(capsule: Bool, hasTail: Bool) -> String {
+        if hasTail { return L("输入备注") }
+        return capsule ? L("输入胶囊标签（⇧↩ 换行 · ⌘B 切纯字）") : L("输入文字（⇧↩ 换行 · ⌘B 切胶囊底）")
+    }
+
+    static func styleField(_ field: NSTextField, style: AnnotationStyle, hasTail: Bool, zoom: CGFloat = 1.0) {
+        let z = max(0.05, zoom)
+        field.isBordered = false
+        field.drawsBackground = false
+        field.focusRingType = .none
+        field.usesSingleLineMode = false
+        field.lineBreakMode = .byWordWrapping
+        field.cell?.wraps = true
+        field.cell?.isScrollable = false
+        field.wantsLayer = true
+        let font = NSFont.systemFont(ofSize: style.fontSize * z, weight: .semibold)
+        field.font = font
+
+        let luma = 0.299 * Double(style.color.r) + 0.587 * Double(style.color.g) + 0.114 * Double(style.color.b)
+        let fg: NSColor = style.textCapsule
+            ? (luma > 195.0 ? NSColor(srgbRed: 0.10, green: 0.11, blue: 0.14, alpha: 1.0) : .white)
+            : (NSColor(cgColor: style.color.cgColor) ?? .systemRed)
+        field.textColor = fg
+        field.placeholderAttributedString = NSAttributedString(
+            string: placeholder(capsule: style.textCapsule, hasTail: hasTail),
+            attributes: [.font: font, .foregroundColor: fg.withAlphaComponent(0.55)]
+        )
+        if let layer = field.layer {
+            layer.shadowColor = (luma < 72.0 ? NSColor.white : NSColor.black).cgColor
+            layer.shadowOpacity = style.textCapsule ? 0 : 0.72
+            layer.shadowRadius = 1.6
+            layer.shadowOffset = CGSize(width: 0, height: -1)
+        }
+    }
+
+    static func layoutFrames(
+        text: String,
+        origin: CGPoint,
+        tail: CGPoint? = nil,
+        style: AnnotationStyle,
+        limit: CGRect,
+        zoom: CGFloat = 1.0
+    ) -> (outerLogical: CGRect, fieldFrame: CGRect) {
+        let z = max(0.05, zoom)
+        let sample = text.isEmpty ? placeholder(capsule: style.textCapsule, hasTail: tail != nil) : (text.hasSuffix("\n") ? text + " " : text)
+        let padX: CGFloat = style.textCapsule ? max(7.0, round(style.fontSize * 0.52) - 2.0) : 0
+        let padY: CGFloat = style.textCapsule ? max(4.0, round(style.fontSize * 0.28) - 1.0) : 0
+        // 按 NSTextField 实际渲染字号（fontSize * z）测量：避开 SF Pro 20pt 以下光学校正变宽，并补足 NSTextFieldCell 固定水平内边距
+        let fieldFont = NSFont.systemFont(ofSize: style.fontSize * z, weight: .semibold)
+        func measureFieldLogical(maxInnerLogical: CGFloat) -> CGSize {
+            let innerScreenW = max(16.0, maxInnerLogical * z - 6.0)
+            let b = (sample as NSString).boundingRect(
+                with: CGSize(width: innerScreenW, height: 2000),
+                options: [.usesLineFragmentOrigin, .usesFontLeading],
+                attributes: [.font: fieldFont]
+            ).size
+            return CGSize(width: ceil((b.width + 8.0) / z) + padX * 2, height: ceil((b.height + 4.0) / z) + padY * 2)
+        }
+        let logicalRaw = AnnotationRenderer.measureText(sample, fontSize: style.fontSize, capsule: style.textCapsule)
+        let fieldRaw = measureFieldLogical(maxInnerLogical: 2000)
+        let raw = CGSize(width: max(logicalRaw.width, fieldRaw.width), height: max(logicalRaw.height, fieldRaw.height))
+        var desiredW: CGFloat = text.isEmpty ? max(96.0, raw.width + 8.0) : max(44.0, raw.width + 8.0)
+        if text.isEmpty, let tail, tail.x > origin.x + 80.0 {
+            desiredW = min(desiredW, max(96.0, tail.x - origin.x - 10.0))
+        }
+        let maxW = max(80.0, limit.maxX - origin.x)
+        let outW = ceil(min(maxW, desiredW))
+        let measured: CGSize = (raw.width > outW)
+            ? measureFieldLogical(maxInnerLogical: max(20.0, outW - padX * 2))
+            : raw
+        let minLineH = ceil(style.fontSize * (style.textCapsule ? 1.55 : 1.35))
+        let maxH = max(minLineH, limit.maxY - origin.y)
+        let outH = ceil(min(maxH, max(measured.height, minLineH)))
+        let outer = CGRect(x: origin.x, y: origin.y, width: outW, height: outH)
+        let inner = CGRect(
+            x: (outer.minX + padX) * z,
+            y: (outer.minY + padY) * z,
+            width: max(24.0, (outer.width - padX * 2) * z),
+            height: max(20.0, (outer.height - padY * 2) * z)
+        )
+        return (outer, inner)
+    }
+
+    static func drawLiveBackdrop(outerBox: CGRect, tail: CGPoint?, style: AnnotationStyle, in ctx: CGContext, zoom: CGFloat = 1.0) {
+        let z = max(0.05, zoom)
+        if let tail {
+            AnnotationCurve.drawTextCalloutLeader(box: outerBox, tail: tail, style: style, in: ctx)
+        }
+        ctx.saveGState()
+        if style.textCapsule {
+            let radius = min(12.0, outerBox.height * 0.42)
+            let pill = CGPath(roundedRect: outerBox, cornerWidth: radius, cornerHeight: radius, transform: nil)
+            ctx.saveGState()
+            ctx.setShadow(offset: CGSize(width: 0, height: -2.0), blur: 5.0, color: CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.32))
+            ctx.setFillColor(style.color.cgColor)
+            ctx.addPath(pill); ctx.fillPath()
+            ctx.restoreGState()
+            let luma = 0.299 * Double(style.color.r) + 0.587 * Double(style.color.g) + 0.114 * Double(style.color.b)
+            ctx.setStrokeColor(luma > 195.0 ? CGColor(srgbRed: 0.10, green: 0.12, blue: 0.16, alpha: 0.28) : CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.45))
+            ctx.setLineWidth(1.2 / z)
+            ctx.addPath(pill); ctx.strokePath()
+        } else {
+            let frame = outerBox.insetBy(dx: -3 / z, dy: -2 / z)
+            let path = CGPath(roundedRect: frame, cornerWidth: 5 / z, cornerHeight: 5 / z, transform: nil)
+            ctx.setStrokeColor(MSnipUITheme.rgba(0x0000005C).cgColor)
+            ctx.setLineWidth(2.0 / z); ctx.setLineDash(phase: 0, lengths: [4 / z, 3 / z])
+            ctx.addPath(path); ctx.strokePath()
+            ctx.setStrokeColor(NSColor.systemCyan.cgColor)
+            ctx.setLineWidth(1.15 / z)
+            ctx.addPath(path); ctx.strokePath()
+        }
+        ctx.restoreGState()
+    }
+}
+
+extension ToolbarView.Action {
+    // 截图和贴图只记住用户主动修改的那一项，选中旧标注时同步的其他属性不应覆盖偏好。
+    func applyStyle(to style: inout AnnotationStyle, document: inout AnnotationDocument, selection: Int?) {
+        let defaults = UserDefaults.standard
+        let tool = selection.flatMap { document.objects.indices.contains($0) ? document.objects[$0].sourceTool : nil }
+        switch self {
+        case .selectArrowStyle(let arrow):
+            style.arrowStyle = arrow
+            defaults.set(Int(arrow.rawValue), forKey: "annotation.arrowStyle")
+            if let selection, tool == .arrow {
+                document.modifyWithHistory(at: selection) { $0.style.arrowStyle = arrow }
+            }
+        case .toggleDashed:
+            style.dashed.toggle()
+            defaults.set(style.dashed, forKey: "annotation.dashed")
+            if let selection, tool == .arrow || tool == .line {
+                document.modifyWithHistory(at: selection) { $0.style.dashed = style.dashed }
+            }
+        case .selectShapeStyle(let shape):
+            style.shapeStyle = shape
+            defaults.set(Int(shape.rawValue), forKey: "annotation.shapeStyle")
+            if let selection, tool == .rect || tool == .ellipse {
+                document.modifyWithHistory(at: selection) { $0.style.shapeStyle = shape }
+            }
+        default: break
+        }
     }
 }

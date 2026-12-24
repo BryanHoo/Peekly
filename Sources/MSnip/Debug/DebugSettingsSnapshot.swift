@@ -305,6 +305,48 @@ enum DebugSettingsSnapshot {
                 return ["Unexpected copy after drag at +\(delay)ms: \(copies)"]
             }
         }
+
+        // 用真实工具栏动作验证截图和贴图共享样式，结束后恢复调试前的用户偏好。
+        let defaults = UserDefaults.standard
+        let savedStyles = ["annotation.arrowStyle", "annotation.shapeStyle", "annotation.dashed"].map { ($0, defaults.object(forKey: $0)) }
+        defer { for (key, value) in savedStyles { defaults.set(value, forKey: key) } }
+        overlay.handleToolbarAction(.selectTool(.arrow))
+        overlay.handleToolbarAction(.selectArrowStyle(.double))
+        overlay.handleToolbarAction(.toggleDashed)
+        let canvas = PinAnnotationCanvasView(baseSampler: PixelSampler(cgImage: image), baseSize: screen.frame.size, imageScale: 1)
+        guard canvas.style.arrowStyle == .double, canvas.style.dashed == overlay.subbar.dashed else {
+            return ["Pin did not inherit arrow settings"]
+        }
+        canvas.doc.append(Annotation(payload: .rect(CGRect(x: 10, y: 10, width: 80, height: 50)), style: AnnotationStyle()))
+        canvas.selectedIndex = 0
+        guard canvas.handleEditorToolbarAction(.selectShapeStyle(.filled), baseImage: image),
+              canvas.doc.objects.first?.style.shapeStyle == .filled,
+              AnnotationStyle(preferences: defaults).shapeStyle == .filled,
+              AnnotationStyle(preferences: defaults).arrowStyle == .double,
+              canvas.doc.undo(), canvas.doc.objects.first?.style.shapeStyle == .stroke else {
+            return ["Pin shape style or undo failed"]
+        }
+        let collage = CollageInlineEditorView(frame: NSRect(x: 0, y: 0, width: 960, height: 700))
+        collage.loadBaseImage(image)
+        collage.handleToolbarAction(.selectTool(.arrow))
+        collage.handleToolbarAction(.selectArrowStyle(.openV))
+        guard collage.subbarView.arrowStyle == .openV, collage.annotationCanvas?.style.arrowStyle == .openV else {
+            return ["Collage arrow style was ignored"]
+        }
+        // 识别框以左下角为原点，选区有偏移时也要正确翻转、裁边并支持整批撤销。
+        let boxes = [CGRect(x: 0, y: 0.75, width: 0.25, height: 0.25), CGRect(x: 0.5, y: 0, width: 0.5, height: 0.25)]
+        canvas.doc.appendRedactionBoxes(boxes, in: CGRect(x: 10, y: 20, width: 100, height: 80), useBlur: true, style: canvas.style)
+        guard canvas.doc.objects.count == 3, case .gaussianBlur(let box) = canvas.doc.objects[1].payload,
+              box == CGRect(x: 10, y: 20, width: 28, height: 22), canvas.doc.undo(), canvas.doc.objects.count == 1 else {
+            return ["Redaction bounds or batch undo failed"]
+        }
+        overlay.handleToolbarAction(.selectTool(.text))
+        overlay.beginTextEditing(at: CGPoint(x: 50, y: 60))
+        overlay.textField?.stringValue = "第一行\nSecond line"
+        overlay.commitTextEditing()
+        guard case .text(_, "第一行\nSecond line", _, _) = overlay.doc.objects.last?.payload else {
+            return ["Multiline annotation lost"]
+        }
         return []
     }
 

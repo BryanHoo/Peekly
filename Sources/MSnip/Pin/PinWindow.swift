@@ -508,6 +508,8 @@ extension PinWindow {
         canvas.onDocStateChanged = { [weak self, weak panel, weak canvas] in
             guard let self, let panel, let canvas else { return }
             panel.barView.activeTool = canvas.activeTool
+            panel.barView.colorIndex = canvas.colorIndex
+            panel.barView.lineWidth = canvas.style.lineWidth
             panel.barView.textCapsule = canvas.style.textCapsule
             panel.barView.canUndo = canvas.doc.canUndo
             panel.barView.canRedo = canvas.doc.canRedo
@@ -516,39 +518,15 @@ extension PinWindow {
             panel.subbarView.lineWidth = canvas.style.lineWidth
             panel.subbarView.colorIndex = canvas.colorIndex
             panel.subbarView.textCapsule = canvas.style.textCapsule
-            panel.reposition(anchoringTo: self.imageScreenFrame, on: self.screen)
+            panel.subbarView.arrowStyle = canvas.style.arrowStyle
+            panel.subbarView.dashed = canvas.style.dashed
+            panel.subbarView.shapeStyle = canvas.style.shapeStyle
+            self.toolbarPanel?.reposition(anchoringTo: self.imageScreenFrame, on: self.screen)
         }
-        let handleBarAct: (ToolbarView.Action) -> Void = { [weak self, weak canvas, weak panel] act in
-            guard let self, let canvas, let panel else { return }
-            canvas.commitTextField()
+        let handleBarAct: (ToolbarView.Action) -> Void = { [weak self, weak canvas] act in
+            guard let self, let canvas else { return }
+            if canvas.handleEditorToolbarAction(act, baseImage: self.baseCGImage) { return }
             switch act {
-            case .selectTool(let t):
-                canvas.activeTool = t; panel.barView.activeTool = t; panel.subbarView.activeTool = t
-                panel.reposition(anchoringTo: self.imageScreenFrame, on: self.screen)
-            case .toggleTextCapsule: canvas.togglePinTextCapsule()
-            case .selectColor(let c):
-                canvas.applyStyleColor(c); panel.barView.colorIndex = c; panel.subbarView.colorIndex = c
-            case .selectStroke(let w):
-                canvas.applyStrokeWidth(w); panel.barView.lineWidth = w; panel.subbarView.lineWidth = w
-            case .undo: canvas.selectedIndex = nil; _ = canvas.doc.undo(); canvas.needsDisplay = true; canvas.onDocStateChanged?()
-            case .redo: canvas.selectedIndex = nil; _ = canvas.doc.redo(); canvas.needsDisplay = true; canvas.onDocStateChanged?()
-            case .clearAnnotations: canvas.doc.clearAll(); canvas.selectedIndex = nil; canvas.needsDisplay = true; canvas.onDocStateChanged?()
-            case .autoRedact:
-                let useBlur = (canvas.activeTool == .gaussianBlur), st = canvas.style, img = self.baseCGImage, bSz = self.baseSize
-                ToastHUD.show(message: L("正在离线扫描隐私敏感信息…"))
-                Task { @MainActor [weak canvas] in
-                    let boxes = await VisionTextExtractor.detectSensitiveBoxesOffMain(cgImage: img)
-                    guard let canvas, !boxes.isEmpty else { ToastHUD.show(message: L("未检测到隐私敏感信息")); return }
-                    canvas.doc.beginTransaction()
-                    var objs = canvas.doc.objects
-                    for nb in boxes {
-                        let r = CGRect(x: nb.minX * bSz.width, y: (1 - nb.maxY) * bSz.height, width: nb.width * bSz.width, height: nb.height * bSz.height).insetBy(dx: -3, dy: -2).intersection(CGRect(origin: .zero, size: bSz))
-                        if r.width >= 4, r.height >= 4 { objs.append(Annotation(payload: useBlur ? .gaussianBlur(r) : .mosaic(r), style: st)) }
-                    }
-                    canvas.doc.replaceObjectsWithoutHistory(objs); canvas.doc.commitTransaction(changed: true)
-                    canvas.needsDisplay = true; canvas.onDocStateChanged?()
-                    ToastHUD.show(message: L("✓ 已一键遮盖 %@ 处隐私敏感信息", boxes.count))
-                }
             case .cancel: self.endAnnotationEditing(commit: false)
             case .confirmCopy: self.annotationDoc = canvas.doc; self.endAnnotationEditing(commit: true)
             default: break

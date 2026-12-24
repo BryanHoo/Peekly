@@ -150,4 +150,232 @@ func testAnnotationEditingUpgrades() {
     check(txDoc.objects[0].bounds != beforeBounds, "事务内拖拽中位置应已更新")
     txDoc.rollbackTransaction()
     check(txDoc.objects[0].bounds == beforeBounds && txDoc.undo() && txDoc.isEmpty, "事务回滚后应恢复拖拽前位置且不新增撤销记录")
+
+    // 11) 直线/箭头多锚点平滑曲线：幽灵插点、拖动变弯、二次加点、双击删点、上限保护与整体平移
+    let straightLine = Annotation(payload: .line(from: CGPoint(x: 20, y: 100), to: CGPoint(x: 180, y: 100)), style: style)
+    let lineHandles = straightLine.editableHandles()
+    check(lineHandles.count == 3 && lineHandles.last?.handle == .curveInsert(0), "长度 ≥ 24pt 的直线应暴露中点幽灵插点柄")
+    check(straightLine.hitEditableHandle(at: CGPoint(x: 100, y: 100), radius: 10.0) == .curveInsert(0), "命中直线中点应返回 .curveInsert(0)")
+    let shortLine = Annotation(payload: .line(from: CGPoint(x: 20, y: 20), to: CGPoint(x: 34, y: 20)), style: style)
+    check(shortLine.editableHandles().count == 2, "短于 24pt 的线段不应挤出幽灵插点柄")
+    check(shortLine.hitEditableHandle(at: CGPoint(x: 21, y: 20), radius: 10.0) == .startPoint, "实体端点应严格优先命中")
+
+    var curvedLine = Annotation.resizedAnnotation(from: straightLine, handle: .curveInsert(0), to: CGPoint(x: 100, y: 40))
+    if case .line(let lf, let lt, let anchors) = curvedLine.payload {
+        check(lf == CGPoint(x: 20, y: 100) && lt == CGPoint(x: 180, y: 100) && anchors == [CGPoint(x: 100, y: 40)], "拖中点应插入首个曲线锚点")
+    } else {
+        check(false, "拖动幽灵柄后应仍为 .line")
+    }
+    check(curvedLine.hitEditableHandle(at: CGPoint(x: 100, y: 40), radius: 10.0) == .curveAnchor(0), "新插入的曲线锚点应可再次命中拖拽")
+    check(curvedLine.hitTest(CGPoint(x: 100, y: 40), tolerance: 6.0) && !curvedLine.hitTest(CGPoint(x: 100, y: 100), tolerance: 6.0), "弯成弧线后应命中新曲线路径而非原直弦")
+    check(curvedLine.editableHandles().filter { $0.handle.isGhostHandle }.count == 2, "单锚点曲线应为左右两段分别暴露幽灵插点柄")
+
+    let twoAnchor = Annotation.resizedAnnotation(from: curvedLine, handle: .curveInsert(1), to: CGPoint(x: 145, y: 150))
+    if case .line(_, _, let anchors2) = twoAnchor.payload {
+        check(anchors2.count == 2 && anchors2[1] == CGPoint(x: 145, y: 150), "在第二段继续拖幽灵柄应支持多锚点 S 形曲线")
+    } else { check(false, "多锚点曲线载荷异常") }
+
+    curvedLine.translate(dx: 10, dy: -5)
+    if case .line(let tf, let tt, let ta) = curvedLine.payload {
+        check(tf == CGPoint(x: 30, y: 95) && tt == CGPoint(x: 190, y: 95) && ta == [CGPoint(x: 110, y: 35)], "平移曲线应同步移动端点与全部中间锚点")
+    }
+    if let removed = curvedLine.removingCurveAnchor(at: 0), case .line(_, _, let remA) = removed.payload {
+        check(remA.isEmpty, "双击移除唯一曲线锚点后应还原为直线")
+    } else {
+        check(false, "removingCurveAnchor 应正确移除指定锚点")
+    }
+
+    let cappedAnchors = (0..<AnnotationCurve.maxAnchors).map { CGPoint(x: 20 + CGFloat($0 + 1) * 30, y: 60) }
+    let cappedCurve = Annotation(payload: .arrow(from: CGPoint(x: 10, y: 60), to: CGPoint(x: 320, y: 60), anchors: cappedAnchors), style: style)
+    check(cappedCurve.editableHandles().allSatisfy { !$0.handle.isGhostHandle }, "达到最大锚点数上限后不再暴露新增幽灵柄")
+
+    // 12) 图层叠放次序调整（⌘[ / ⌘] 单步与 ⌘⇧[ / ⌘⇧] 置顶置底）+ 撤销支持
+    var zDoc = AnnotationDocument()
+    let objA = Annotation(payload: .rect(CGRect(x: 10, y: 10, width: 30, height: 30)), style: style)
+    let objB = Annotation(payload: .rect(CGRect(x: 20, y: 20, width: 30, height: 30)), style: style)
+    let objC = Annotation(payload: .rect(CGRect(x: 30, y: 30, width: 30, height: 30)), style: style)
+    zDoc.append(objA); zDoc.append(objB); zDoc.append(objC)
+    check(zDoc.reorder(at: 0, forward: false) == nil, "底层对象下移应返回 nil 且不入历史")
+    check(zDoc.reorder(at: 0, forward: true) == 1 && zDoc.objects[1].id == objA.id, "单步上移应将对象移至上一层")
+    check(zDoc.reorder(at: 0, forward: true, toExtreme: true) == 2 && zDoc.objects[2].id == objB.id, "置顶应将对象移至最顶层")
+    check(zDoc.reorder(at: 2, forward: false, toExtreme: true) == 0 && zDoc.objects[0].id == objB.id, "置底应将对象移至最底层")
+    check(zDoc.undo() && zDoc.objects[2].id == objB.id, "图层排序应支持一步撤销")
+
+    // 13) 箭头 4 形态、虚线、半透明填充框与多行文本像素级渲染验证 + 样式向后兼容解码
+    let filledStyle = AnnotationStyle(color: RGBAColor(255, 59, 48), lineWidth: 3.0, shapeStyle: .filled)
+    let filledRect = Annotation(payload: .rect(CGRect(x: 20, y: 96, width: 80, height: 50)), style: filledStyle)
+    check(filledRect.hitTest(CGPoint(x: 60, y: 120)), "半透明填充矩形未选中时点击内部也应直接命中")
+    let filledEll = Annotation(payload: .ellipse(CGRect(x: 20, y: 96, width: 80, height: 50)), style: filledStyle)
+    check(filledEll.hitTest(CGPoint(x: 60, y: 120)), "半透明填充椭圆内部应直接命中")
+
+    let cw = 220, ch = 160
+    let whiteCtx = CGContext(
+        data: nil, width: cw, height: ch, bitsPerComponent: 8, bytesPerRow: cw * 4,
+        space: CGColorSpace(name: CGColorSpace.sRGB)!,
+        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+    )!
+    whiteCtx.setFillColor(CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1))
+    whiteCtx.fill(CGRect(x: 0, y: 0, width: cw, height: ch))
+    let whiteSampler = PixelSampler(cgImage: whiteCtx.makeImage()!)
+
+    let curvedTapered = Annotation(
+        payload: .arrow(from: CGPoint(x: 20, y: 120), to: CGPoint(x: 200, y: 120), anchors: [CGPoint(x: 110, y: 30)]),
+        style: AnnotationStyle(color: RGBAColor(255, 0, 0), lineWidth: 4.0, arrowStyle: .tapered)
+    )
+    let doubleArrow = Annotation(
+        payload: .arrow(from: CGPoint(x: 20, y: 145), to: CGPoint(x: 200, y: 145)),
+        style: AnnotationStyle(color: RGBAColor(0, 122, 255), lineWidth: 4.0, arrowStyle: .double)
+    )
+    if let bakedArrows = AnnotationRenderer.bakeExportImage(
+        sampler: whiteSampler, selection: CGRect(x: 0, y: 0, width: cw, height: ch),
+        imageScale: 1.0, annotations: [curvedTapered, doubleArrow]
+    ) {
+        let out = PixelSampler(cgImage: bakedArrows)
+        let peak = out.sampleRGB(px: 110, py: 30)
+        let straightMid = out.sampleRGB(px: 110, py: 120)
+        check(peak.0 > 200 && peak.1 < 80, "渐宽曲线箭头应在锚点峰值处绘制红色像素: \(peak)")
+        check(straightMid.0 > 245 && straightMid.1 > 245 && straightMid.2 > 245, "弯曲后原直弦中点应保持白底洁净: \(straightMid)")
+        let startHead = out.sampleRGB(px: 26, py: 145)
+        let endHead = out.sampleRGB(px: 194, py: 145)
+        check(startHead.2 > 180 && startHead.0 < 80 && endHead.2 > 180 && endHead.0 < 80, "双向箭头起止两端均应渲染箭尖: start=\(startHead), end=\(endHead)")
+    } else {
+        check(false, "多形态曲线箭头烘焙失败")
+    }
+
+    let openVArrow = Annotation(
+        payload: .arrow(from: CGPoint(x: 20, y: 40), to: CGPoint(x: 180, y: 40)),
+        style: AnnotationStyle(color: RGBAColor(0, 122, 255), lineWidth: 3.0, arrowStyle: .openV, dashed: true)
+    )
+    let dashedLine = Annotation(
+        payload: .line(from: CGPoint(x: 20, y: 80), to: CGPoint(x: 180, y: 80)),
+        style: AnnotationStyle(color: RGBAColor(255, 0, 0), lineWidth: 3.0, dashed: true)
+    )
+    if let bakedDash = AnnotationRenderer.bakeExportImage(
+        sampler: whiteSampler, selection: CGRect(x: 0, y: 0, width: cw, height: ch),
+        imageScale: 1.0, annotations: [openVArrow, dashedLine, filledRect]
+    ) {
+        let out = PixelSampler(cgImage: bakedDash)
+        var redCount = 0, whiteGapCount = 0
+        for x in 24..<176 {
+            let p = out.sampleRGB(px: x, py: 80)
+            if p.0 > 200 && p.1 < 90 { redCount += 1 }
+            else if p.0 > 220 && p.1 > 220 && p.2 > 220 { whiteGapCount += 1 }
+        }
+        check(redCount > 40 && whiteGapCount > 25, "虚线直线应呈现清晰的红白交替段: red=\(redCount), gap=\(whiteGapCount)")
+        let tintCenter = out.sampleRGB(px: 60, py: 120)
+        check(tintCenter.0 > 235 && tintCenter.1 < 225 && tintCenter.1 > 160, "半透明填充框内部应呈柔和浅红着底: \(tintCenter)")
+    } else {
+        check(false, "虚线与填充框烘焙失败")
+    }
+
+    // 多行文本测量与绘制
+    let singleSz = AnnotationRenderer.measureText("Hello", fontSize: 18, capsule: false)
+    let multiSz = AnnotationRenderer.measureText("Line One\nLine Two", fontSize: 18, capsule: false)
+    check(multiSz.height > singleSz.height * 1.6, "多行文字高度应明显高于单行: single=\(singleSz.height), multi=\(multiSz.height)")
+    let multiAnn = Annotation(
+        payload: .text(origin: CGPoint(x: 16, y: 16), content: "AAAA\nBBBB", measuredSize: multiSz),
+        style: AnnotationStyle(color: RGBAColor(255, 0, 0), fontSize: 18)
+    )
+    if let bakedMulti = AnnotationRenderer.bakeExportImage(
+        sampler: whiteSampler, selection: CGRect(x: 0, y: 0, width: cw, height: ch),
+        imageScale: 1.0, annotations: [multiAnn]
+    ) {
+        let out = PixelSampler(cgImage: bakedMulti)
+        let midY = Int(16 + multiSz.height * 0.5)
+        var topInk = 0, botInk = 0
+        for y in 16..<midY { for x in 16..<90 { if out.sampleRGB(px: x, py: y).1 < 180 { topInk += 1 } } }
+        for y in midY..<Int(16 + multiSz.height + 4) { for x in 16..<90 { if out.sampleRGB(px: x, py: y).1 < 180 { botInk += 1 } } }
+        check(topInk > 20 && botInk > 20, "多行文字应在上下两行均渲染出清晰笔画: top=\(topInk), bot=\(botInk)")
+    } else { check(false, "多行文字烘焙失败") }
+
+    // 旧版 JSON 缺省字段兼容与新字段往返编码
+    let legacyJSON = #"{"color":{"r":255,"g":0,"b":0,"a":255},"lineWidth":3,"fontSize":18,"mosaicBlockSize":10}"#.data(using: .utf8)!
+    if let decoded = try? JSONDecoder().decode(AnnotationStyle.self, from: legacyJSON) {
+        check(decoded.arrowStyle == .classic && decoded.shapeStyle == .stroke && !decoded.dashed && !decoded.textCapsule, "旧版 AnnotationStyle JSON 应安全回落默认值")
+    } else { check(false, "旧版 AnnotationStyle JSON 解码失败") }
+    let fullStyle = AnnotationStyle(color: RGBAColor(0, 122, 255), lineWidth: 5, fontSize: 22, mosaicBlockSize: 12, textCapsule: true, arrowStyle: .tapered, shapeStyle: .dashed, dashed: true)
+    if let data = try? JSONEncoder().encode(fullStyle), let roundTrip = try? JSONDecoder().decode(AnnotationStyle.self, from: data) {
+        check(roundTrip == fullStyle, "新版 AnnotationStyle 应完整往返编解码")
+    } else { check(false, "新版 AnnotationStyle 编解码失败") }
+
+    // 14) 聚光灯多块重叠高亮不反黑 + 移动严格贴合选区边界
+    let spot1 = Annotation(payload: .spotlight(CGRect(x: 20, y: 20, width: 90, height: 70)), style: style)
+    let spot2 = Annotation(payload: .spotlight(CGRect(x: 60, y: 40, width: 90, height: 70)), style: style)
+    if let bakedSpots = AnnotationRenderer.bakeExportImage(
+        sampler: whiteSampler, selection: CGRect(x: 0, y: 0, width: cw, height: ch),
+        imageScale: 1.0, annotations: [spot1, spot2]
+    ) {
+        let out = PixelSampler(cgImage: bakedSpots)
+        let overlap = out.sampleRGB(px: 80, py: 60)
+        let outside = out.sampleRGB(px: 190, py: 140)
+        check(overlap.0 > 245 && overlap.1 > 245 && overlap.2 > 245, "两块聚光灯重叠区域应保持原图高亮不被 even-odd 反黑: \(overlap)")
+        check(outside.0 < 150 && outside.1 < 150 && outside.2 < 150, "聚光灯外侧区域应保持柔和压暗: \(outside)")
+    } else { check(false, "重叠聚光灯烘焙失败") }
+    let spotClamp = spot1.clampedTranslationDelta(dx: -500, dy: 500, within: CGRect(x: 0, y: 0, width: 200, height: 150))
+    var movedSpot = spot1; movedSpot.translate(dx: spotClamp.x, dy: spotClamp.y)
+    check(movedSpot.bounds.minX == 0 && movedSpot.bounds.maxY == 150, "聚光灯平移至边界时应严格贴合选区内侧不越界: \(movedSpot.bounds)")
+
+    // 15) 1Capture 风格引导线文本备注：方向放置、折线锚点、尾针拖拽/移除、整体平移与像素渲染
+    let calloutOriginR = AnnotationCurve.calloutBoxOrigin(
+        target: CGPoint(x: 40, y: 80), dragEnd: CGPoint(x: 110, y: 60),
+        boxSize: CGSize(width: 80, height: 28), within: CGRect(x: 0, y: 0, width: 220, height: 160)
+    )
+    check(calloutOriginR.x == 110 && abs(calloutOriginR.y - 46) <= 1, "向右拖拽引导线应将文本框左缘贴近落点: \(calloutOriginR)")
+    let calloutOriginL = AnnotationCurve.calloutBoxOrigin(
+        target: CGPoint(x: 160, y: 80), dragEnd: CGPoint(x: 100, y: 80),
+        boxSize: CGSize(width: 80, height: 28), within: CGRect(x: 0, y: 0, width: 220, height: 160)
+    )
+    check(calloutOriginL.x == 20, "向左拖拽引导线应将文本框右缘贴近落点: \(calloutOriginL)")
+
+    let calloutStyle = AnnotationStyle(color: RGBAColor(0, 122, 255), lineWidth: 3.0, fontSize: 16, textCapsule: true)
+    let calloutSz = AnnotationRenderer.measureText("备注", fontSize: 16, capsule: true)
+    var callout = Annotation(
+        payload: .text(origin: CGPoint(x: 110, y: 50), content: "备注", measuredSize: calloutSz, tail: CGPoint(x: 35, y: 110)),
+        style: calloutStyle
+    )
+    check(callout.editableHandles().contains(where: { $0.handle == .textTail }), "带引导线文本应暴露 .textTail 控制柄")
+    check(callout.hitEditableHandle(at: CGPoint(x: 35, y: 110), radius: 10.0) == .textTail, "点击目标锚点应命中 .textTail")
+    check(callout.hitTest(CGPoint(x: 35, y: 110)), "点击引导线锚点应命中备注对象")
+    let retargeted = Annotation.resizedAnnotation(from: callout, handle: .textTail, to: CGPoint(x: 25, y: 125))
+    if case .text(let ro, _, _, let rt) = retargeted.payload {
+        check(ro == CGPoint(x: 110, y: 50) && rt == CGPoint(x: 25, y: 125), "拖动 .textTail 应仅移动指向端点，保持文本框原位")
+    } else { check(false, "拖动引导线端点后应仍为 .text") }
+    callout.translate(dx: 8, dy: 4)
+    if case .text(let to, _, _, let tt) = callout.payload {
+        check(to == CGPoint(x: 118, y: 54) && tt == CGPoint(x: 43, y: 114), "整体平移引导线备注应同步移动文本框与指向点")
+    }
+    if let detached = callout.removingTextTail(), case .text(_, _, _, let dt) = detached.payload {
+        check(dt == nil, "双击移除引导线端点后应退回普通文字标注")
+    } else { check(false, "removingTextTail 应移除 tail") }
+    if let bakedCallout = AnnotationRenderer.bakeExportImage(
+        sampler: whiteSampler, selection: CGRect(x: 0, y: 0, width: cw, height: ch),
+        imageScale: 1.0, annotations: [retargeted]
+    ) {
+        let out = PixelSampler(cgImage: bakedCallout)
+        let dotPx = out.sampleRGB(px: 25, py: 125)
+        check(dotPx.2 > 180 && dotPx.0 < 80, "引导线目标锚点应渲染蓝色圆点: \(dotPx)")
+    } else { check(false, "引导线备注烘焙失败") }
+
+    // 16) 审阅回归：.textTail 落入文本框内仍可命中拖出、侧边 4–12pt 窄带不切角、10pt 水平拖拽保留引线、限宽测高随换行增长
+    let trappedCallout = Annotation(
+        payload: .text(origin: CGPoint(x: 100, y: 100), content: "很长的备注内容", measuredSize: CGSize(width: 140, height: 34), tail: CGPoint(x: 165, y: 117)),
+        style: calloutStyle
+    )
+    check(trappedCallout.hitEditableHandle(at: CGPoint(x: 165, y: 117), radius: 10.0) == .textTail,
+          ".textTail 落入文本框内侧保留区时仍应优先命中控制柄避免锁死")
+    let narrowBandPts = AnnotationCurve.calloutLeaderPoints(
+        box: CGRect(x: 100, y: 100, width: 100, height: 30), tail: CGPoint(x: 88, y: 115)
+    )
+    check(narrowBandPts?.first?.x == 100, "左右 4–12pt 窄带引导线应连到侧边而不斜穿文本框角: \(String(describing: narrowBandPts))")
+    let shortHorizOrigin = AnnotationCurve.calloutBoxOrigin(
+        target: CGPoint(x: 50, y: 80), dragEnd: CGPoint(x: 60, y: 80),
+        boxSize: CGSize(width: 96, height: 28), within: CGRect(x: 0, y: 0, width: 300, height: 200)
+    )
+    let shortHorizPts = AnnotationCurve.calloutLeaderPoints(
+        box: CGRect(origin: shortHorizOrigin, size: CGSize(width: 96, height: 28)), tail: CGPoint(x: 50, y: 80)
+    )
+    check(shortHorizOrigin.x == 60 && shortHorizPts != nil, "10pt 水平拖拽应将文本框置于右侧并保留有效引导线")
+    let unwrappedSz = AnnotationRenderer.measureText("这是一段足够长的自动换行测试文本内容", fontSize: 18, capsule: false)
+    let wrappedSz = AnnotationRenderer.measureText("这是一段足够长的自动换行测试文本内容", fontSize: 18, capsule: false, maxWidth: 96)
+    check(wrappedSz.height > unwrappedSz.height * 1.6, "受 maxWidth 约束时 measureText 应返回折行后的多行高度: \(unwrappedSz) vs \(wrappedSz)")
 }
