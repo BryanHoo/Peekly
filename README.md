@@ -33,7 +33,7 @@ Zero third-party dependencies · 0% idle CPU · Local-first privacy · Free for 
 
 On an Apple silicon Mac running macOS 14 or later, download the ZIP, unzip it, and drag **Peekly.app** into Applications. [Download the latest release](https://github.com/BryanHoo/Peekly/releases/latest) · [Changelog](CHANGELOG.md)
 
-Peekly 0.2.1 can notify you at launch when a new stable version is available. [Release notes](docs/releases/v0.2.1.md)
+Peekly 0.3.0 adds curved arrows and multiline annotations, and can translate replies back into the source language last used in the same app. [Release notes](docs/releases/v0.3.0.md)
 
 To build from source, install Xcode Command Line Tools (`xcode-select --install`), then run the following commands.
 
