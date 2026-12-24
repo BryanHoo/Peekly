@@ -88,6 +88,14 @@ enum LiveTextAlignmentAudit {
         view.applyPrecomputedAnalysis(nil, highlightBlocks: false)
         guard overlay() == nil else { return "Plain pin preview created a Live Text overlay." }
 
+        // 快速翻页时图片已可见，但上一页尚未启动识字，关窗后不能再挂回交互层。
+        view.configure(cgImage: image, logicalSize: size, delay: .milliseconds(800))
+        RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+        guard view.imageView.image != nil, !view.isAnalysisSettled, overlay() == nil else { return "Preview did not defer Live Text." }
+        view.clearAll()
+        RunLoop.current.run(until: Date().addingTimeInterval(0.8))
+        guard view.imageView.image == nil, overlay() == nil else { return "Closed preview resumed Live Text." }
+
         view.configure(cgImage: image, logicalSize: size, highlightBlocks: true)
         let deadline = Date().addingTimeInterval(20)
         while overlay() == nil && Date() < deadline { RunLoop.current.run(until: Date().addingTimeInterval(0.05)) }

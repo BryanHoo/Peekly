@@ -141,12 +141,13 @@ final class LiveTextImageView: NSView, ImageAnalysisOverlayViewDelegate {
         view.window?.invalidateCursorRects(for: view)
     }
 
-    /// 供桌面贴图窗 (`PinWindow`) 独立异步挂载实况文本图层
-    func configure(cgImage: CGImage, logicalSize: NSSize, highlightBlocks: Bool = false) {
+    /// 历史预览只在停留后识别，翻页和关窗通过同一个 analysisTask 取消等待。
+    func configure(cgImage: CGImage, logicalSize: NSSize, highlightBlocks: Bool = false, delay: Duration = .zero) {
         setPreviewImageOnly(cgImage: cgImage, logicalSize: logicalSize, highlightBlocks: highlightBlocks)
         guard ImageAnalyzer.isSupported else { return }
 
         analysisTask = Task { @MainActor [weak self] in
+            if delay > .zero { try? await Task.sleep(for: delay) }
             guard !Task.isCancelled else { return }
             var cfg = ImageAnalyzer.Configuration([.text, .machineReadableCode])
             cfg.locales = ["zh-Hans", "zh-Hant", "en-US", "ja-JP"]

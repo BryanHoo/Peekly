@@ -187,7 +187,7 @@ final class HistoryPreviewController: NSObject, NSWindowDelegate, ReleasableWind
         }
 
         updateHeader()
-        view.configure(cgImage: cg, logicalSize: logical, highlightBlocks: false)
+        view.configure(cgImage: cg, logicalSize: logical, delay: .milliseconds(800))
         return true
     }
 
