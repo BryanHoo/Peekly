@@ -63,7 +63,6 @@ public enum OCRImagePreprocessor {
 
         let outW = scaledW + padX * 2
         let outH = scaledH + padY * 2
-        let bg = sampleBorderBackground(source)
 
         guard let ctx = CGContext(
             data: nil,
@@ -77,10 +76,15 @@ public enum OCRImagePreprocessor {
             return OCRPreprocessedImage(cgImage: source, upscaleFactor: 1.0, contentNormalizedRect: CGRect(x: 0, y: 0, width: 1, height: 1))
         }
 
-        ctx.setFillColor(CGColor(srgbRed: bg.r, green: bg.g, blue: bg.b, alpha: 1.0))
-        ctx.fill(CGRect(x: 0, y: 0, width: outW, height: outH))
+        // 从本来就要绘制的 RGBA 缓冲取色，避免为 32 个点复制整份 CGDataProvider。
+        let bounds = CGRect(x: 0, y: 0, width: outW, height: outH)
+        ctx.clear(bounds)
         ctx.interpolationQuality = .high
         ctx.draw(source, in: CGRect(x: padX, y: padY, width: scaledW, height: scaledH))
+        let bg = sampleBorderBackground(ctx, padX: padX, padY: padY)
+        ctx.setBlendMode(.destinationOver)
+        ctx.setFillColor(red: bg.r, green: bg.g, blue: bg.b, alpha: 1)
+        ctx.fill(bounds)
 
         let normRect = CGRect(
             x: CGFloat(padX) / CGFloat(outW),
@@ -98,26 +102,26 @@ public enum OCRImagePreprocessor {
         return OCRPreprocessedImage(cgImage: img, upscaleFactor: cappedScale, contentNormalizedRect: normRect)
     }
 
-    /// 采样原图四边均匀 32 个边界点取中位色，保证暗色终端补深灰、白底文档补纯白
-    private static func sampleBorderBackground(_ image: CGImage) -> (r: CGFloat, g: CGFloat, b: CGFloat) {
-        let sampler = PixelSampler(cgImage: image)
-        let w = sampler.width, h = sampler.height
-        guard w > 1, h > 1 else { return (1, 1, 1) }
-
-        var rs: [Int] = []; var gs: [Int] = []; var bs: [Int] = []
-        rs.reserveCapacity(32); gs.reserveCapacity(32); bs.reserveCapacity(32)
-        let steps = 8
-        for i in 0..<steps {
-            let x = (w - 1) * i / max(1, steps - 1)
-            let y = (h - 1) * i / max(1, steps - 1)
-            for pt in [(x, 0), (x, h - 1), (0, y), (w - 1, y)] {
-                let (r, g, b) = sampler.sampleRGB(px: pt.0, py: pt.1)
-                rs.append(r); gs.append(g); bs.append(b)
+    /// 在内容区四边均匀取 32 个点，跳过尚未填色的留白。
+    private static func sampleBorderBackground(_ ctx: CGContext, padX: Int, padY: Int) -> (r: CGFloat, g: CGFloat, b: CGFloat) {
+        guard let data = ctx.data else { return (1, 1, 1) }
+        let stride = ctx.bytesPerRow
+        let lastX = ctx.width - padX * 2 - 1, lastY = ctx.height - padY * 2 - 1
+        let origin = data.assumingMemoryBound(to: UInt8.self) + padY * stride + padX * 4
+        func median(_ channel: Int) -> CGFloat {
+            let bytes = origin + channel
+            var samples = [Int](repeating: 0, count: 32)
+            for i in 0..<8 {
+                let col = (lastX * i / 7) * 4, row = (lastY * i / 7) * stride
+                samples[i] = Int(bytes[col])
+                samples[i + 8] = Int(bytes[lastY * stride + col])
+                samples[i + 16] = Int(bytes[row])
+                samples[i + 24] = Int(bytes[row + lastX * 4])
             }
+            samples.compactSort()
+            return CGFloat(samples[16]) / 255
         }
-        rs.compactSort(); gs.compactSort(); bs.compactSort()
-        let mid = rs.count / 2
-        return (CGFloat(rs[mid]) / 255.0, CGFloat(gs[mid]) / 255.0, CGFloat(bs[mid]) / 255.0)
+        return (median(0), median(1), median(2))
     }
 
     /// 硬件 SIMD 温和 3×3 拉普拉斯锐化（强度 0.25，避免过锐白边同时增强细小笔画对比度）
@@ -183,7 +187,10 @@ public enum OCRStripPlanner {
         guard longLength > 0, crossLength > 0, longLength > crossLength * maxAspect else {
             return [OCRStrip(range: 0..<max(0, longLength), owned: 0..<max(0, longLength))]
         }
-        let stripLength = max(crossLength * stripAspect, overlap * 4)
+        return strips(longLength: longLength, stripLength: max(crossLength * stripAspect, overlap * 4), overlap: overlap)
+    }
+
+    private static func strips(longLength: Int, stripLength: Int, overlap: Int) -> [OCRStrip] {
         let step = stripLength - overlap
         var ranges: [Range<Int>] = []
         var start = 0
@@ -198,6 +205,60 @@ public enum OCRStripPlanner {
             let upper = i == ranges.count - 1 ? longLength : (ranges[i].upperBound + ranges[i + 1].lowerBound) / 2
             return OCRStrip(range: ranges[i], owned: lower..<upper)
         }
+    }
+
+    /// 超出管道上限才拆分。细长截图沿用识字的段长，普通宽屏尽量保留完整文字行。
+    /// 其余图片均分四段，接缝两侧各多取 200 像素。比对半切更省临时内存，也让 Vision 看清小字。
+    /// 横屏按行只分两段，避免窄条过宽又被横向切字。分片仍超限时可沿另一轴继续拆分。
+    public static func transferStrips(width: Int, height: Int) -> (vertical: Bool, strips: [OCRStrip]) {
+        let vertical = height >= width / 2
+        let length = vertical ? height : width, cross = vertical ? width : height
+        if length > cross * maxAspect || length <= defaultOverlap * 2 {
+            return (vertical, strips(longLength: length, crossLength: cross))
+        }
+        let count = length < cross ? 2 : 4
+        let overlap = 2 * defaultOverlap
+        let span = (length + (count - 1) * overlap + count - 1) / count
+        return (vertical, strips(longLength: length, stripLength: span, overlap: overlap))
+    }
+
+    /// 传输前分段和 Vision 内部分段共用裁切、归属及坐标换算。取消或裁切失败不返回部分结果。
+    public static func recognize(
+        _ cgImage: CGImage, vertical: Bool, strips: [OCRStrip],
+        using read: (CGImage) -> ([OCRLineObservation], [String])?
+    ) -> ([OCRLineObservation], [String])? {
+        guard strips.count > 1 else { return read(cgImage) }
+        let longLength = vertical ? cgImage.height : cgImage.width
+        var observations: [OCRLineObservation] = []
+        var barcodes: [String] = []
+        let total = CGFloat(max(1, longLength))
+        var previousStart = 0
+        for strip in strips {
+            let r = strip.range
+            let crop = vertical
+                ? CGRect(x: 0, y: r.lowerBound, width: cgImage.width, height: r.count)
+                : CGRect(x: r.lowerBound, y: 0, width: r.count, height: cgImage.height)
+            guard let (obs, found) = autoreleasepool(invoking: {
+                cgImage.cropping(to: crop).flatMap(read)
+            }) else { return nil }
+            let currentStart = observations.count
+            for o in obs {
+                let box = mapBox(o.box, strip: r, longLength: longLength, vertical: vertical)
+                // 同一行在两段中的中心可能相差几像素。跨过归属边界的框也参与核对，
+                // 只对上一段同位置的相同文字去重，防止两个中心同时被选中或同时被丢弃。
+                let center = centerPosition(of: box, longLength: longLength, vertical: vertical)
+                let radius = min(defaultOverlap / 2, Int((vertical ? box.height : box.width) * total / 2))
+                guard center + radius >= strip.owned.lowerBound, center - radius < strip.owned.upperBound else { continue }
+                if center - radius < strip.owned.lowerBound,
+                   observations[previousStart..<currentStart].contains(where: {
+                       $0.text == o.text && $0.box.contains(CGPoint(x: box.midX, y: box.midY))
+                   }) { continue }
+                observations.append(OCRLineObservation(box: box, text: o.text))
+            }
+            previousStart = currentStart
+            for code in found where !barcodes.contains(code) { barcodes.append(code) }
+        }
+        return (observations, barcodes)
     }
 
     /// 把一段里的归一化框（Vision 坐标，左下原点）换回整张图的归一化框

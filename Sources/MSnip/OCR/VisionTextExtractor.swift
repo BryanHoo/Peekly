@@ -280,26 +280,9 @@ enum VisionTextExtractor {
         let vertical = cgImage.height >= cgImage.width
         let longLength = vertical ? cgImage.height : cgImage.width
         let strips = OCRStripPlanner.strips(longLength: longLength, crossLength: vertical ? cgImage.width : cgImage.height)
-        guard strips.count > 1 else {
-            return recognizeSingleImage(cgImage, exactCodeMode: exactCodeMode, detectBarcodes: detectBarcodes, cpuFallback: cpuFallback)
-        }
-        var observations: [OCRLineObservation] = []
-        var codes: [String] = []
-        for strip in strips {
-            let r = strip.range
-            let crop = vertical
-                ? CGRect(x: 0, y: r.lowerBound, width: cgImage.width, height: r.count)
-                : CGRect(x: r.lowerBound, y: 0, width: r.count, height: cgImage.height)
-            guard let piece = cgImage.cropping(to: crop) else { continue }
-            let (obs, found) = recognizeSingleImage(piece, exactCodeMode: exactCodeMode, detectBarcodes: detectBarcodes, cpuFallback: cpuFallback)
-            for o in obs {
-                let box = OCRStripPlanner.mapBox(o.box, strip: r, longLength: longLength, vertical: vertical)
-                guard strip.owned.contains(OCRStripPlanner.centerPosition(of: box, longLength: longLength, vertical: vertical)) else { continue }
-                observations.append(OCRLineObservation(box: box, text: o.text))
-            }
-            for c in found where !codes.contains(c) { codes.append(c) }
-        }
-        return (observations, codes)
+        return OCRStripPlanner.recognize(cgImage, vertical: vertical, strips: strips) { piece in
+            recognizeSingleImage(piece, exactCodeMode: exactCodeMode, detectBarcodes: detectBarcodes, cpuFallback: cpuFallback)
+        } ?? ([], [])
     }
 
     static func recognizeSingleImage(

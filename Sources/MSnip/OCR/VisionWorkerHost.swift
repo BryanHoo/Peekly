@@ -58,7 +58,6 @@ final class VisionWorkerClient: @unchecked Sendable {
     }
 
     private let queue = DispatchQueue(label: "top.xy.msnip.vision-worker", qos: .userInitiated)
-    private var process: Process?
     private var inPipe: Pipe?
     private var outPipe: Pipe?
     private var sigPipeIgnored = false
@@ -66,6 +65,10 @@ final class VisionWorkerClient: @unchecked Sendable {
     private var workerServedRequest = false
     /// 以下状态跨线程读写，用 `stateLock` 保护：正在等结果的用户请求数、当前请求是否在等系统第一次编译模型、是否已发出等待提示
     private let stateLock = NSLock()
+    // 退出可从主线程打断管道读写。进程的登记、取走和关闭标记共用同一把锁。
+    private var process: Process?
+    private var shuttingDown = false
+    private var isShuttingDown: Bool { stateLock.withLock { shuttingDown } }
     private var userWaiters = 0
     private var preparingInFlight = false
     private var preparationWaitNotified = false
@@ -85,7 +88,7 @@ final class VisionWorkerClient: @unchecked Sendable {
         exactCodeMode: Bool = false,
         detectBarcodes: Bool = false
     ) async -> VisionWorkerResponse {
-        if Task.isCancelled { return VisionWorkerResponse() }
+        if Task.isCancelled || isShuttingDown { return VisionWorkerResponse() }
         let cancelFlag = AtomicCancelFlag()
         let waitEnded = AtomicCancelFlag()
         beginUserWait()
@@ -93,39 +96,15 @@ final class VisionWorkerClient: @unchecked Sendable {
         return await withTaskCancellationHandler {
             await withCheckedContinuation { cont in
                 queue.async { [self] in
-                    if cancelFlag.isCancelled {
+                    guard let result = processLocked(
+                        op: op, image: image, exactCodeMode: exactCodeMode, detectBarcodes: detectBarcodes, cancelFlag: cancelFlag
+                    ) else {
                         cont.resume(returning: VisionWorkerResponse())
                         return
                     }
-                    let t0 = ProcessInfo.processInfo.systemUptime
-                    let result: VisionWorkerResponse
-                    let modeTag: String
-                    switch self.sendLocked(op: op, image: image, exactCodeMode: exactCodeMode, detectBarcodes: detectBarcodes) {
-                    case .ok(let resp):
-                        result = resp
-                        modeTag = "worker"
-                    case .timedOut:
-                        // 子进程卡住超时（模型已编译好仍不出结果，或第一次编译超过两分钟）：扫码直接放弃，识字改在进程内只用处理器跑高精度（中日韩仍可识别）
-                        if op == .barcodes {
-                            result = VisionWorkerResponse()
-                            modeTag = "barcode-timeout-skip"
-                        } else {
-                            result = VisionTextExtractor.runInProcess(
-                                op: op, cgImage: image, exactCodeMode: exactCodeMode,
-                                detectBarcodes: detectBarcodes, cpuFallback: true
-                            )
-                            modeTag = "cpu-fallback"
-                        }
-                    case .failed:
-                        result = VisionTextExtractor.runInProcess(
-                            op: op, cgImage: image, exactCodeMode: exactCodeMode,
-                            detectBarcodes: detectBarcodes
-                        )
-                        modeTag = "in-process"
-                    }
-                    let ms = Int(((ProcessInfo.processInfo.systemUptime - t0) * 1000).rounded())
-                    if op == .ocr && (ms >= 2500 || modeTag != "worker") {
-                        MSnipLog.info(.ocr, "Vision op=\(op.rawValue) \(image.width)×\(image.height) finished in \(ms)ms via \(modeTag) lines=\(result.observations.count)")
+                    // 大图跨进程传输会临时分配数 MB 原始 RGBA 缓冲；完成后延迟归还大块空闲页，避免滞留为 Malloc Large (empty)
+                    if image.width * image.height * 4 >= 2 * 1024 * 1024 {
+                        DispatchQueue.main.async { MemoryRelief.schedule(delay: 1.0) }
                     }
                     cont.resume(returning: result)
                 }
@@ -140,7 +119,7 @@ final class VisionWorkerClient: @unchecked Sendable {
     /// 启动后在后台把还没编译的模型编好（每次升级系统、新装或缓存被清掉后一次），之后闲置 25 秒照常退出。
     /// 用户请求优先：有用户在等就不再排新的预热；低电量模式下跳过，留到用户第一次识字时再编
     func prewarmIfNeeded() {
-        guard !ProcessInfo.processInfo.isLowPowerModeEnabled,
+        guard !isShuttingDown, !ProcessInfo.processInfo.isLowPowerModeEnabled,
               let image = VisionModelPreparation.makeWarmupImage() else { return }
         stateLock.lock()
         let already = prewarmScheduled
@@ -150,11 +129,12 @@ final class VisionWorkerClient: @unchecked Sendable {
         queue.async { [self] in
             defer { stateLock.lock(); prewarmScheduled = false; stateLock.unlock() }
             for group in [VisionModelGroup.text, .formula] where VisionModelPreparation.needs(group) {
-                stateLock.lock(); let busy = userWaiters > 0; stateLock.unlock()
+                stateLock.lock(); let busy = shuttingDown || userWaiters > 0; stateLock.unlock()
                 if busy { return }
                 let op: VisionWorkerOp = group == .formula ? .formula : .ocr
                 let t0 = ProcessInfo.processInfo.systemUptime
                 let outcome = sendLocked(op: op, image: image, exactCodeMode: false, detectBarcodes: group == .text)
+                if isShuttingDown { return }
                 let ms = Int(((ProcessInfo.processInfo.systemUptime - t0) * 1000).rounded())
                 if case .ok = outcome {
                     MSnipLog.info(.ocr, "Vision models prewarmed group=\(group.name) in \(ms)ms")
@@ -170,7 +150,7 @@ final class VisionWorkerClient: @unchecked Sendable {
         stateLock.lock(); userWaiters += 1; stateLock.unlock()
         DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [self] in
             stateLock.lock()
-            let show = userWaiters > 0 && preparingInFlight && !preparationWaitNotified
+            let show = !shuttingDown && userWaiters > 0 && preparingInFlight && !preparationWaitNotified
             if show { preparationWaitNotified = true }
             stateLock.unlock()
             if show { NotificationCenter.default.post(name: .msnipVisionPreparationWait, object: true) }
@@ -187,32 +167,85 @@ final class VisionWorkerClient: @unchecked Sendable {
     }
 
     func shutdown() {
-        queue.sync { self.teardownLocked(forceKill: false) }
+        stateLock.lock()
+        guard !shuttingDown else { stateLock.unlock(); return }
+        shuttingDown = true
+        let worker = process
+        process = nil
+        stateLock.unlock()
+        // 子进程退出会唤醒 poll。文件句柄仍由原队列关闭，避免跨线程关闭时描述符被复用。
+        Self.stop(worker, forceKill: true)
+        queue.async { self.teardownLocked(forceKill: false) }
+    }
+
+    /// 串行逐段发送原比例像素，单段出错只回退该段。关窗取消后不再发送后续分段。
+    private func processLocked(
+        op: VisionWorkerOp, image: CGImage, exactCodeMode: Bool, detectBarcodes: Bool,
+        cancelFlag: AtomicCancelFlag
+    ) -> VisionWorkerResponse? {
+        guard !cancelFlag.isCancelled, !isShuttingDown else { return nil }
+        if op == .ocr, !VisionWorkerRequestHeader.canTransfer(width: image.width, height: image.height) {
+            let plan = OCRStripPlanner.transferStrips(width: image.width, height: image.height)
+            guard let (lines, codes) = OCRStripPlanner.recognize(image, vertical: plan.vertical, strips: plan.strips, using: { piece in
+                guard let part = processLocked(
+                    op: op, image: piece, exactCodeMode: exactCodeMode, detectBarcodes: detectBarcodes, cancelFlag: cancelFlag
+                ) else { return nil }
+                return (part.observations, part.barcodes)
+            }) else { return nil }
+            return VisionWorkerResponse(observations: lines, barcodes: codes)
+        }
+
+        let t0 = ProcessInfo.processInfo.systemUptime
+        let result: VisionWorkerResponse
+        let modeTag: String
+        let outcome = sendLocked(
+            op: op, image: image, exactCodeMode: exactCodeMode,
+            detectBarcodes: detectBarcodes, cancelFlag: cancelFlag
+        )
+        // 关窗时已进行的模型准备仍可完成，但取消或退出后不要再启动进程内识别。
+        if cancelFlag.isCancelled || isShuttingDown {
+            return nil
+        }
+        switch outcome {
+        case .ok(let resp):
+            result = resp
+            modeTag = "worker"
+        case .timedOut:
+            // 子进程卡住超时（模型已编译好仍不出结果，或第一次编译超过两分钟）：扫码直接放弃，识字改在进程内只用处理器跑高精度（中日韩仍可识别）
+            if op == .barcodes {
+                result = VisionWorkerResponse()
+                modeTag = "barcode-timeout-skip"
+            } else {
+                result = VisionTextExtractor.runInProcess(
+                    op: op, cgImage: image, exactCodeMode: exactCodeMode,
+                    detectBarcodes: detectBarcodes, cpuFallback: true
+                )
+                modeTag = "cpu-fallback"
+            }
+        case .failed:
+            result = VisionTextExtractor.runInProcess(
+                op: op, cgImage: image, exactCodeMode: exactCodeMode,
+                detectBarcodes: detectBarcodes
+            )
+            modeTag = "in-process"
+        }
+        let ms = Int(((ProcessInfo.processInfo.systemUptime - t0) * 1000).rounded())
+        if op == .ocr && (ms >= 2500 || modeTag != "worker") {
+            MSnipLog.info(.ocr, "Vision op=\(op.rawValue) \(image.width)×\(image.height) finished in \(ms)ms via \(modeTag) lines=\(result.observations.count)")
+        }
+        return cancelFlag.isCancelled || isShuttingDown ? nil : result
     }
 
     private func sendLocked(
         op: VisionWorkerOp,
         image: CGImage,
         exactCodeMode: Bool,
-        detectBarcodes: Bool
+        detectBarcodes: Bool, cancelFlag: AtomicCancelFlag? = nil
     ) -> SendOutcome {
         if !sigPipeIgnored {
             signal(SIGPIPE, SIG_IGN)
             sigPipeIgnored = true
         }
-        guard let rgba = VisionWorkerCodec.extractRGBA(from: image) else {
-            MSnipLog.warning(.ocr, "Vision worker RGBA extract failed (\(image.width)×\(image.height)); falling back in-process")
-            return .failed
-        }
-        let header = VisionWorkerRequestHeader(
-            op: op,
-            exactCodeMode: exactCodeMode,
-            detectBarcodes: detectBarcodes,
-            width: rgba.width,
-            height: rgba.height,
-            payloadLength: rgba.data.count
-        ).encode()
-
         let longSide = max(image.width, image.height)
         let shortSide = max(1, min(image.width, image.height))
         let isLongStrip = longSide > shortSide * OCRStripPlanner.maxAspect
@@ -225,12 +258,27 @@ final class VisionWorkerClient: @unchecked Sendable {
         // 仅在首次命中闲置退出/管道断开时静默拉起新进程重试 1 次；超时卡住时直接强杀子进程并跳出，绝不做第二次漫长等待
         var lastStage = "unknown"
         for attempt in 0..<2 {
-            guard let (inFD, outFD) = ensureWorkerLocked() else { return .failed }
+            // 预热没有用户任务。普通识别取消后，断管也不应重试或重新拉起子进程。
+            guard cancelFlag?.isCancelled != true, !isShuttingDown else { return .failed }
+            // 收到结果前子进程会创建自己的识别位图。写完管道就释放这一份，只有断管重试才重画。
+            let wrote: Bool, outFD: Int32
+            do {
+                guard let rgba = VisionWorkerCodec.extractRGBA(from: image) else {
+                    MSnipLog.warning(.ocr, "Vision worker RGBA extract failed (\(image.width)×\(image.height)); falling back in-process")
+                    return .failed
+                }
+                guard cancelFlag?.isCancelled != true, let (input, output) = ensureWorkerLocked() else { return .failed }
+                outFD = output
+                let header = VisionWorkerRequestHeader(
+                    op: op, exactCodeMode: exactCodeMode, detectBarcodes: detectBarcodes, width: rgba.width, height: rgba.height,
+                    payloadLength: rgba.data.count
+                ).encode()
+                wrote = VisionPipeIO.writeAll(fd: input, data: header, timeoutMs: 5_000)
+                    && VisionPipeIO.writeAll(fd: input, data: rgba.data, timeoutMs: 10_000)
+            }
             let readTimeoutMs = VisionWorkerTimeouts.readTimeoutMs(
                 op: op, isLongStrip: isLongStrip, workerWarm: workerServedRequest, needsPreparation: needsPreparation
             )
-            let wrote = VisionPipeIO.writeAll(fd: inFD, data: header, timeoutMs: 5_000)
-                && VisionPipeIO.writeAll(fd: inFD, data: rgba.data, timeoutMs: 10_000)
             if !wrote {
                 lastStage = "pipe-write"
             } else if let respHdr = VisionPipeIO.readExact(fd: outFD, count: VisionWorkerResponse.headerByteSize, timeoutMs: readTimeoutMs) {
@@ -252,6 +300,7 @@ final class VisionWorkerClient: @unchecked Sendable {
                 lastStage = "read-header"
             }
 
+            if isShuttingDown { return .failed }
             let exitDetail = workerExitDetailLocked()
             let timedOutRunning = (lastStage == "read-header" || lastStage == "read-body") && exitDetail == "running"
             teardownLocked(forceKill: timedOutRunning)
@@ -267,7 +316,7 @@ final class VisionWorkerClient: @unchecked Sendable {
     }
 
     private func workerExitDetailLocked() -> String {
-        guard let proc = process else { return "none" }
+        guard let proc = stateLock.withLock({ process }) else { return "none" }
         if proc.isRunning { return "running" }
         if proc.terminationReason == .exit && proc.terminationStatus == 0 { return "idle-exit" }
         let reason = proc.terminationReason == .uncaughtSignal ? "signal" : "exit"
@@ -275,7 +324,8 @@ final class VisionWorkerClient: @unchecked Sendable {
     }
 
     private func ensureWorkerLocked() -> (Int32, Int32)? {
-        if let proc = process, proc.isRunning, let inp = inPipe, let outp = outPipe {
+        guard !isShuttingDown else { return nil }
+        if let proc = stateLock.withLock({ process }), proc.isRunning, let inp = inPipe, let outp = outPipe {
             return (inp.fileHandleForWriting.fileDescriptor, outp.fileHandleForReading.fileDescriptor)
         }
         teardownLocked(forceKill: false)
@@ -304,22 +354,37 @@ final class VisionWorkerClient: @unchecked Sendable {
         let fl = fcntl(inFD, F_GETFL)
         if fl >= 0 { _ = fcntl(inFD, F_SETFL, fl | O_NONBLOCK) }
 
-        process = proc; inPipe = inp; outPipe = outp; workerServedRequest = false
+        // 进程启动期间也可能收到退出，不能留下未登记的子进程。
+        stateLock.lock()
+        if shuttingDown {
+            stateLock.unlock()
+            Self.stop(proc, forceKill: true)
+            inp.fileHandleForWriting.closeFile()
+            outp.fileHandleForReading.closeFile()
+            return nil
+        }
+        process = proc
+        stateLock.unlock()
+        inPipe = inp; outPipe = outp; workerServedRequest = false
         return (inFD, outp.fileHandleForReading.fileDescriptor)
     }
 
-    private func teardownLocked(forceKill: Bool) {
+    private func detachWorkerLocked() -> Process? {
         inPipe?.fileHandleForWriting.closeFile()
         outPipe?.fileHandleForReading.closeFile()
-        if let proc = process, proc.isRunning {
-            let pid = proc.processIdentifier
-            proc.terminate()
-            if forceKill && pid > 0 {
-                // 卡死在 ANE/CoreML XPC 内部的子进程可能忽略 SIGTERM，立发 SIGKILL 强制回收
-                _ = Darwin.kill(pid, SIGKILL)
-            }
-        }
-        process = nil; inPipe = nil; outPipe = nil
+        inPipe = nil; outPipe = nil
+        return stateLock.withLock { let current = process; process = nil; return current }
+    }
+
+    private func teardownLocked(forceKill: Bool) {
+        Self.stop(detachWorkerLocked(), forceKill: forceKill)
+    }
+
+    private static func stop(_ worker: Process?, forceKill: Bool) {
+        guard let worker, worker.isRunning else { return }
+        let pid = worker.processIdentifier
+        if forceKill && pid > 0 { _ = Darwin.kill(pid, SIGKILL) }
+        else { worker.terminate() }
     }
 }
 

@@ -3,6 +3,7 @@ import Foundation
 import MSnipCore
 
 func testOCRTextFormatterModes() {
+    testOCRBorderSampling()
     // 1. 测试中文折行自动无空格合并，以及分段保留
     let items: [OCRLineObservation] = [
         // 第一段第 1 行（铺满右侧 0.92）
@@ -180,4 +181,28 @@ func testOCRTextFormatterModes() {
             && OCRRecognitionConfig.extractCustomOCRText(from: baiduLikeJSON, path: "words_result.*.words") == "Hello\nMSnip",
         "通用自定义 HTTP OCR 路径提取器应支持 * 数组通配符并按行拼接"
     )
+}
+
+private func testOCRBorderSampling() {
+    // 小图放大、竖图零横向留白、横图四边留白。BGRA 原图的边缘与中心故意不同。
+    for (w, h) in [(120, 80), (460, 1900), (1800, 360)] {
+        let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
+                            space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                            bitmapInfo: CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue)!
+        let bounds = CGRect(x: 0, y: 0, width: w, height: h)
+        ctx.setFillColor(red: 0.2, green: 0.4, blue: 0.8, alpha: 1)
+        ctx.fill(bounds)
+        ctx.setFillColor(gray: 1, alpha: 1)
+        ctx.fill(bounds.insetBy(dx: 5, dy: 5))
+        ctx.clear(CGRect(x: w / 2 - 8, y: h / 2 - 8, width: 16, height: 16))
+        let prepared = OCRImagePreprocessor.prepare(ctx.makeImage()!).cgImage
+        let data = VisionWorkerCodec.extractRGBA(from: prepared)!.data
+        for pixel in [0, (prepared.height / 2 * prepared.width + prepared.width / 2) * 4, data.count - 4] {
+            check(abs(Int(data[pixel]) - 51) <= 1 && abs(Int(data[pixel + 1]) - 102) <= 1 &&
+                  abs(Int(data[pixel + 2]) - 204) <= 1 && data[pixel + 3] == 255,
+                  "OCR 补边与透明区域应使用相同的不透明边缘中位色")
+        }
+        let white = (prepared.height / 2 * prepared.width + prepared.width / 3) * 4
+        check(data[white] == 255 && data[white + 1] == 255 && data[white + 2] == 255, "补底色不能覆盖原图内容")
+    }
 }

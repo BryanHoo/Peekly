@@ -5,6 +5,7 @@ import MSnipCore
 
 func testVisionWorkerAndIdleGuards() {
     testVisionModelPreparation()
+    testWorkerOCRStrips()
 
     // 1. VisionWorkerRequestHeader 编解码与防越界校验
     let hdr = VisionWorkerRequestHeader(
@@ -85,6 +86,79 @@ func testVisionWorkerAndIdleGuards() {
     check(!EditorPasteMonitor.isClipboardMutationShortcut(keyCode: kVK_ANSI_Z, modifiers: .maskCommand), "⌘Z 不应唤醒剪贴板复核")
     check(!EditorPasteMonitor.isClipboardMutationShortcut(keyCode: kVK_ANSI_C, modifiers: []), "普通按键 c 不应唤醒")
     check(!EditorPasteMonitor.isClipboardMutationShortcut(keyCode: kVK_ANSI_C, modifiers: [.maskCommand, .maskControl]), "⌘⌃C 不应唤醒")
+}
+
+private func testWorkerOCRStrips() {
+    typealias Header = VisionWorkerRequestHeader
+    for (w, h) in [(2048, 8192), (4096, 4096), (16_384, 1024), (1, 16_384)] {
+        check(Header.canTransfer(width: w, height: h), "刚好在传输上限内的图片不分段")
+    }
+    check(!Header.canTransfer(width: Int.max, height: 2) && !Header.canTransfer(width: 1, height: 0),
+          "先拒绝非法尺寸，避免像素长度溢出")
+    let portrait = OCRStripPlanner.transferStrips(width: 2048, height: 8300)
+    check(portrait.vertical && portrait.strips.count == 4 && portrait.strips.allSatisfy { $0.range.count == 2375 },
+          "刚超限的长图要保留整行，四段等长并留出接缝上下文")
+    let landscape = OCRStripPlanner.transferStrips(width: 6000, height: 3200)
+    check(landscape.vertical && landscape.strips.count == 2 && landscape.strips.allSatisfy { $0.range.count == 1800 },
+          "普通宽屏大图沿行分两段，避免切断同行文字")
+    for (w, h) in [(2048, 8300), (2048, 8193), (6000, 3200), (16_385, 160), (1080, 17_000), (20_000, 18_000)] {
+        var pieces = [(w, h)], leaves = 0, valid = true
+        while let (width, height) = pieces.popLast() {
+            if Header.canTransfer(width: width, height: height) {
+                leaves += 1
+                continue
+            }
+            let (vertical, parts) = OCRStripPlanner.transferStrips(width: width, height: height)
+            let length = vertical ? height : width
+            guard parts.count > 1, parts.first?.owned.lowerBound == 0, parts.last?.owned.upperBound == length,
+                  parts.allSatisfy({ $0.range.count < length && !$0.owned.isEmpty && $0.owned.clamped(to: $0.range) == $0.owned }),
+                  zip(parts, parts.dropFirst()).allSatisfy({ $0.owned.upperBound == $1.owned.lowerBound &&
+                      $0.range.upperBound - $1.range.lowerBound >= OCRStripPlanner.defaultOverlap }) else { valid = false; break }
+            for part in parts {
+                pieces.append(vertical ? (width, part.range.count) : (part.range.count, height))
+            }
+        }
+        check(valid && leaves > 1, "超尺寸或超字节上限的图片须分成有重叠、无缺口、都能独立发送的原比例分段")
+    }
+
+    // 两段都看得到接缝处同一行与同一码，中心恰好落在归属区边界。
+    let strips = [OCRStrip(range: 0..<96, owned: 0..<64), OCRStrip(range: 32..<128, owned: 64..<128)]
+    let image = CGContext(data: nil, width: 128, height: 128, bitsPerComponent: 8, bytesPerRow: 0,
+                          space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!.makeImage()!
+    for vertical in [true, false] {
+        var calls = 0
+        let result = OCRStripPlanner.recognize(image, vertical: vertical, strips: strips) { piece in
+            check((vertical ? piece.height : piece.width) == 96, "识别段直接取原图像素，不能缩放")
+            let center = (CGFloat(64 - strips[calls].range.lowerBound)) / 96
+            calls += 1
+            let box = CGRect(x: (vertical ? 0.5 : center) - 0.125, y: (vertical ? 1 - center : 0.5) - 0.125,
+                             width: 0.25, height: 0.25)
+            let textBox = box.offsetBy(dx: vertical ? -0.3 : 0, dy: vertical ? 0 : 0.3)
+            return ([OCRLineObservation(box: textBox, text: "A")], ["QR"])
+        }
+        guard let (lines, codes) = result, let line = lines.first else { check(false, "重叠区文字丢失"); return }
+        check(calls == 2 && lines.count == 1 && line.text == "A" && codes == ["QR"], "接缝处的文字和条码只保留一次")
+        check(abs(line.box.midY - (vertical ? 0.5 : 0.8)) < 1e-6 && abs(line.box.midX - (vertical ? 0.2 : 0.5)) < 1e-6,
+              "横竖图的识别框应映射回原图")
+
+        // 同一行分别落在接缝两侧，按中心硬切时一种偏移会重复，另一种会丢失。
+        for offset in [-2, 2] {
+            var i = 0
+            let shifted = OCRStripPlanner.recognize(image, vertical: vertical, strips: strips) { _ in
+                let center = CGFloat(64 + (i == 0 ? offset : -offset) - strips[i].range.lowerBound) / 96
+                i += 1
+                func line(at cross: CGFloat) -> OCRLineObservation {
+                    OCRLineObservation(box: CGRect(x: (vertical ? cross : center) - 0.1, y: (vertical ? 1 - center : cross) - 0.1,
+                                                   width: 0.2, height: 0.2), text: "Bridge")
+                }
+                return ([line(at: 0.2), line(at: 0.7)], [])
+            }
+            check(shifted?.0.count == 2, "接缝处几像素误差不能漏字或重字，不同位置的相同文字应分别保留")
+        }
+    }
+    var calls = 0
+    let cancelled = OCRStripPlanner.recognize(image, vertical: true, strips: strips) { _ in calls += 1; return nil }
+    check(cancelled == nil && calls == 1, "取消后不再识别下一段，也不回传半张图")
 }
 
 /// 离线识字模型准备记录：系统版本变了、缓存被清掉或没记录过时都要等系统重新编译，并按此放宽等待上限

@@ -16,6 +16,11 @@ public struct VisionWorkerRequestHeader: Equatable, Sendable {
     public static let byteSize = 20
     public static let maxPayloadBytes = 64 * 1024 * 1024
 
+    /// 先检查边长，再计算 RGBA 字节数，避免无效尺寸导致乘法溢出。
+    public static func canTransfer(width: Int, height: Int) -> Bool {
+        width > 0 && height > 0 && width <= 16_384 && height <= 16_384 && width * height * 4 <= maxPayloadBytes
+    }
+
     public let op: VisionWorkerOp
     public let exactCodeMode: Bool
     public let detectBarcodes: Bool
@@ -58,8 +63,7 @@ public struct VisionWorkerRequestHeader: Equatable, Sendable {
               let h = VisionWorkerCodec.readU32(data, &off),
               let len = VisionWorkerCodec.readU32(data, &off) else { return nil }
         let wi = Int(w), hi = Int(h), li = Int(len)
-        guard wi > 0, hi > 0, li > 0, li <= Self.maxPayloadBytes,
-              wi <= 16_384, hi <= 16_384, li == wi * hi * 4 else { return nil }
+        guard canTransfer(width: wi, height: hi), li == wi * hi * 4 else { return nil }
         return VisionWorkerRequestHeader(
             op: op,
             exactCodeMode: (flags & 1) != 0,
@@ -180,9 +184,8 @@ public enum VisionWorkerCodec {
     /// 将 `CGImage` 转为紧凑的 8-bit sRGB RGBA 原始像素（省去 PNG 编解码开销与临时文件）
     public static func extractRGBA(from image: CGImage) -> (width: Int, height: Int, data: Data)? {
         let w = image.width, h = image.height
-        guard w > 0, h > 0, w <= 16_384, h <= 16_384 else { return nil }
+        guard VisionWorkerRequestHeader.canTransfer(width: w, height: h) else { return nil }
         let total = w * h * 4
-        guard total <= VisionWorkerRequestHeader.maxPayloadBytes else { return nil }
         var data = Data(count: total)
         let ok: Bool = data.withUnsafeMutableBytes { buf in
             guard let ptr = buf.baseAddress,
