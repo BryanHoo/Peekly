@@ -47,7 +47,7 @@ extension TranslationSettingsWindow {
         trCard.addSubview(targetLangPill)
 
         trCard.addHairline(atY: rowH * 2)
-        let replaceTip = L("「翻译并原地替换」使用的目标语言；选「跟随默认目标语言」时与默认目标语言一致。划词翻译始终使用默认目标语言")
+        let replaceTip = L("仅用于「翻译并原地替换」。选择反译后，30 分钟内在同一应用回复时优先译回上次原文的语言，否则跟随默认目标语言。")
         addRowLabel(L("原地替换目标语言"), y: rowH * 2, height: rowH, in: trCard, toolTip: replaceTip)
         let replacePill = GeekDropdownPill(symbol: "arrow.left.arrow.right")
         replacePill.helpText = replaceTip

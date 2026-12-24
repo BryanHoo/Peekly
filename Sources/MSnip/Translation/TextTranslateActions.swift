@@ -340,6 +340,7 @@ extension TextTranslateWindowController {
         card.titleLabel.stringValue = solo?.displayName ?? mode.title
 
         if !forceRefresh, let hit = sessionResultCache.lookup(source: source, sourceLang: srcLang, targetLang: dstLang, mode: mode, profileID: engID, isParallel: solo != nil) {
+            recordReadSourceLanguageIfNeeded(source: source, sourceLang: srcLang, mode: mode)
             setCardState(card, text: hit.text, badge: hit.badge, finished: true, color: MSnipUITheme.success, scrollToTop: true)
             flushStreamingRelayoutNow()
             return
@@ -380,6 +381,7 @@ extension TextTranslateWindowController {
                 let shownBadge = (solo != nil && !res.usedFallback && res.skippedDefault == nil) ? parallelBadge : singleBadge
                 self.setCardState(card, text: res.translatedText, badge: shownBadge, finished: true, color: MSnipUITheme.success)
                 self.flushStreamingRelayoutNow()
+                self.recordReadSourceLanguageIfNeeded(source: source, sourceLang: srcLang, mode: mode)
                 self.onRecordHistory?(TextTranslationHistoryItem(
                     sourceText: source, translatedText: res.translatedText,
                     sourceLang: srcLang, targetLang: dstLang, mode: mode,
@@ -422,6 +424,7 @@ extension TextTranslateWindowController {
                               source: source, sourceLang: srcLang, targetLang: dstLang, mode: mode, requestedID: profile.id, actualID: res.profileID)
             setCardState(card, text: res.translatedText, badge: pBadge, finished: true, color: MSnipUITheme.success)
             flushStreamingRelayoutNow()
+            recordReadSourceLanguageIfNeeded(source: source, sourceLang: srcLang, mode: mode)
             onRecordHistory?(TextTranslationHistoryItem(
                 sourceText: source, translatedText: res.translatedText,
                 sourceLang: srcLang, targetLang: dstLang, mode: mode,
@@ -452,7 +455,10 @@ extension TextTranslateWindowController {
             }
         }
         flushStreamingRelayoutNow()
-        guard !pending.isEmpty else { return }
+        guard !pending.isEmpty else {
+            recordReadSourceLanguageIfNeeded(source: source, sourceLang: srcLang, mode: mode)
+            return
+        }
 
         translationTask = Task { @MainActor [weak self] in
             guard let self else { return }

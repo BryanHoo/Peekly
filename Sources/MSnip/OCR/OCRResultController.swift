@@ -145,6 +145,7 @@ final class OCRResultController: NSObject, NSWindowDelegate, NSTextViewDelegate,
     var isPinned: Bool = ResultWindowKind.ocr.isAlwaysOnTop
     var isSuppressingAutoClose = false
     var pendingAutoCloseWork: DispatchWorkItem?
+    var sourceAppKey: String?
 
     deinit {
         if let obs = ocrConfigObserver { NotificationCenter.default.removeObserver(obs) }
@@ -152,10 +153,11 @@ final class OCRResultController: NSObject, NSWindowDelegate, NSTextViewDelegate,
         activationObservers.forEach { NotificationCenter.default.removeObserver($0) }
     }
 
-    func present(cgImage: CGImage, scaleFactor: CGFloat, screen: NSScreen, autoTranslate: Bool = false, seed: OCRDualPaneSeed? = nil) {
+    func present(cgImage: CGImage, scaleFactor: CGFloat, screen: NSScreen, autoTranslate: Bool = false, seed: OCRDualPaneSeed? = nil, sourceAppKey: String? = nil) {
         self.requestToken &+= 1; self.translationToken &+= 1
         let token = self.requestToken
         translationTask?.cancel(); visionOCRTask?.cancel()
+        self.sourceAppKey = sourceAppKey
         self.currentCGImage = cgImage; self.currentScale = max(1.0, scaleFactor); self.currentScreen = screen
         self.currentOutput = nil; self.rawNonAppleText = nil; self.nonAppleQRPayloads = []
         self.userEditedManually = false; self.isTranslationActive = autoTranslate; self.lastTranslationFailed = false

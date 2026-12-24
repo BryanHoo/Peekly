@@ -343,8 +343,12 @@ public struct TranslationSettingsConfig: Codable, Equatable, Sendable {
         self.preferKeychainStorage = (try? c.decodeIfPresent(Bool.self, forKey: .preferKeychainStorage)) ?? false
     }
 
-    /// 「翻译并原地替换」实际使用的目标语言：未单独设置时跟随默认目标语言
-    public var effectiveReplaceTargetLang: TranslationTargetLang { replaceTargetLang ?? targetLang }
+    /// 反译只是一种选择策略，未命中语种记录时使用默认目标语言。
+    public var usesReverseLastSourceForReplace: Bool { replaceTargetLang == .reverseLastSource }
+    public var effectiveReplaceTargetLang: TranslationTargetLang {
+        guard let lang = replaceTargetLang, !lang.isReverseLastSource else { return targetLang }
+        return lang
+    }
 
     /// 解析当前启用且参与多引擎并行对照的服务列表（最多 `CompareEngineSelection.maxParallelCount` 个，保持勾选顺序并自动去重）
     public var resolvedCompareProfiles: [TranslationProviderProfile] {

@@ -327,7 +327,10 @@
 "从「模型与服务」池中挑选默认翻译引擎（同时用于截图翻译与划词 / 文本翻译）" = "Default service from Services tab (shared by screenshot and selection/text translation)";
 "默认目标语言" = "Target language";
 "原地替换目标语言" = "Translate & Replace target";
-"「翻译并原地替换」使用的目标语言；选「跟随默认目标语言」时与默认目标语言一致。划词翻译始终使用默认目标语言" = "Target language for Translate & Replace. Choose “Use default target language” to match Target language. Selection translation always uses Target language";
+"✓ 已反译为%@" = "✓ Reversed to %@";
+"按上次译文反译" = "Reverse last translation";
+"例：刚译日→中，自动中→日" = "e.g. JA→ZH then ZH→JA";
+"仅用于「翻译并原地替换」。选择反译后，30 分钟内在同一应用回复时优先译回上次原文的语言，否则跟随默认目标语言。" = "For Translate & Replace only. Reverse uses the last source language in the same app for 30 minutes, then falls back to the default target language.";
 "截图翻译展示方式" = "Screenshot display";
 "跟随鼠标" = "Follow Cursor";
 "固定位置" = "Fixed Position";

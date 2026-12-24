@@ -318,7 +318,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMe
         }
         guard beginScreenRead() else { return }
         let primaryH = NSScreen.screens.first?.frame.height ?? 0
-        let frontPID = NSWorkspace.shared.frontmostApplication?.processIdentifier
+        let frontApp = NSWorkspace.shared.frontmostApplication
+        let frontPID = frontApp?.processIdentifier
+        let sourceAppKey = TranslationService.appMemoryKey(for: frontApp)
         let autoSnapWindows = config.autoSnapWindowEnabled
         let autoSnapControls = config.autoSnapControlEnabled
         let selfSnap = RegionAXPreindexer.captureSelfWindows(primaryScreenHeight: primaryH, includeControls: autoSnapControls)
@@ -327,6 +329,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMe
                 RegionDetector.captureBeforeOverlay(
                     primaryScreenHeight: primaryH,
                     frontmostPID: frontPID,
+                    sourceAppKey: sourceAppKey,
                     selfWindows: selfSnap,
                     preindexControls: autoSnapControls
                 )
@@ -377,7 +380,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMe
                 self.performQuickSave(img: img, scale: scale, historyEntry: entry)
             }
             session.onComplete = { [weak self] outcome in
-                self?.handleOverlayOutcome(outcome)
+                self?.handleOverlayOutcome(outcome, sourceAppKey: sourceAppKey)
             }
 
             let pinCombo = self.config.activeCombo(for: .pin)
@@ -412,7 +415,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMe
         }
     }
 
-    private func handleOverlayOutcome(_ outcome: OverlaySession.Outcome) {
+    private func handleOverlayOutcome(_ outcome: OverlaySession.Outcome, sourceAppKey: String?) {
         activeSession = nil
         switch outcome {
         case .copied(let img, let scale):
@@ -455,13 +458,13 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMe
             ClipboardAndSave.copyText(value)
             ToastHUD.show(message: L("坐标 %@ 已复制", value), near: pt)
         case .extractText(let img, let scale, let scr, let seed):
-            ocrController.present(cgImage: img, scaleFactor: scale, screen: scr, autoTranslate: false, seed: seed)
+            ocrController.present(cgImage: img, scaleFactor: scale, screen: scr, autoTranslate: false, seed: seed, sourceAppKey: sourceAppKey)
         case .silentExtractText(let img, let scale, let scr, let reviewsLongResult):
             performSilentOCRCopy(img: img, scale: scale, screen: scr, reviewsLongResult: reviewsLongResult)
         case .recognizeLatex(let img, let scale, let scr):
             latexController.present(cgImage: img, scaleFactor: scale, screen: scr)
         case .translateText(let img, let scale, let scr, let seed):
-            ocrController.present(cgImage: img, scaleFactor: scale, screen: scr, autoTranslate: true, seed: seed)
+            ocrController.present(cgImage: img, scaleFactor: scale, screen: scr, autoTranslate: true, seed: seed, sourceAppKey: sourceAppKey)
         case .openedBarcodeURL(let parsed, let url):
             ClipboardAndSave.copyText(parsed.primaryCopyValue)
             NSWorkspace.shared.open(url)

@@ -25,6 +25,8 @@ public struct TranslationTargetLang: RawRepresentable, Codable, Equatable, Hasha
     // MARK: - Standard Presets & Custom Constructor
 
     public static let autoZhEn = TranslationTargetLang(rawValue: "auto_zh_en")
+    /// 仅用于「原地替换目标语言」：按当前应用最近一次译文的原文语种反向替换
+    public static let reverseLastSource = TranslationTargetLang(rawValue: "reverse_last_source")
     public static let zhHans   = TranslationTargetLang(rawValue: "zh-Hans")
     public static let zhHant   = TranslationTargetLang(rawValue: "zh-Hant")
     public static let en       = TranslationTargetLang(rawValue: "en")
@@ -57,6 +59,7 @@ public struct TranslationTargetLang: RawRepresentable, Codable, Equatable, Hasha
     }
 
     public var isCustom: Bool { rawValue.hasPrefix("custom:") }
+    public var isReverseLastSource: Bool { rawValue == "reverse_last_source" }
 
     public var customText: String? {
         guard isCustom else { return nil }
@@ -65,13 +68,14 @@ public struct TranslationTargetLang: RawRepresentable, Codable, Equatable, Hasha
     }
 
     private var effectiveCode: String {
-        if rawValue == "auto_zh_en" { return "zh-Hans" }
+        if rawValue == "auto_zh_en" || rawValue == "reverse_last_source" { return "zh-Hans" }
         if let custom = customText { return TranslationLanguageCatalog.inferFallbackCode(fromCustom: custom) }
         return rawValue
     }
 
     public var displayName: String {
         if rawValue == "auto_zh_en" { return L("自动互译（外→中 / 中→英）") }
+        if rawValue == "reverse_last_source" { return L("按上次译文反译") }
         if let custom = customText { return L("自定义：%@", custom) }
         if let entry = TranslationLanguageCatalog.entry(for: rawValue) { return entry.displayTitle }
         return rawValue
@@ -80,6 +84,7 @@ public struct TranslationTargetLang: RawRepresentable, Codable, Equatable, Hasha
     /// 紧凑展示名（供浮窗顶部空间受限的语种切换胶囊使用，避免长文案被截断）
     public var shortDisplayName: String {
         if rawValue == "auto_zh_en" { return L("自动互译") }
+        if rawValue == "reverse_last_source" { return L("按上次译文反译") }
         if let custom = customText { return custom }
         if let entry = TranslationLanguageCatalog.entry(for: rawValue) { return entry.localizedName }
         return rawValue

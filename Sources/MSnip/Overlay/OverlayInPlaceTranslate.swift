@@ -231,8 +231,13 @@ extension OverlayView {
                 overlay.statusBanner = nil
                 overlay.translatedImage = rendered; overlay.streamingPreview = nil
                 let joined = batch.lines.joined(separator: "\n")
+                let srcJoined = srcTexts.joined(separator: "\n")
+                TranslationService.shared.recordReadTranslation(
+                    appKey: self.regionDetector.sourceAppKey,
+                    sourceText: srcJoined
+                )
                 self.cachedInPlaceTranslate = (sel, docCount, OCRDualPaneSeed(
-                    sourceTextOverride: srcTexts.joined(separator: "\n"),
+                    sourceTextOverride: srcJoined,
                     preTranslatedText: joined,
                     preTranslatedProvider: batch.providerName,
                     preTranslatedTargetLang: targetLang,

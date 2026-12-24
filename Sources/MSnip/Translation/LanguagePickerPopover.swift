@@ -26,6 +26,16 @@ final class LanguagePickerPopover: NSObject, NSTableViewDataSource, NSTableViewD
     #if DEBUG
     /// 仅 Debug 离屏渲染：已构建好的弹窗内容视图
     var debugContentView: NSView? { popover.contentViewController?.view }
+
+    func debugPickReverse() -> Bool {
+        let title = TranslationTargetLang.reverseLastSource.displayName
+        guard let index = rows.firstIndex(where: {
+            if case .option(_, let name, _, _) = $0 { return name == title }
+            return false
+        }) else { return false }
+        commitRow(at: index)
+        return true
+    }
     #endif
     private var searchField: NSTextField!
     private var tableView: NSTableView!
@@ -172,10 +182,15 @@ final class LanguagePickerPopover: NSObject, NSTableViewDataSource, NSTableViewD
 
         switch mode {
         case .target(let currentLang, let offersFollowDefault, _):
-            if q.isEmpty {
-                if offersFollowDefault {
+            if offersFollowDefault {
+                if q.isEmpty {
                     built.append(.option(rawValue: Self.followDefaultRaw, title: L("跟随默认目标语言"), subtitle: L("与「默认目标语言」保持一致"), isCustomAction: false))
                 }
+                if q.isEmpty || L("按上次译文反译").localizedCaseInsensitiveContains(q) {
+                    built.append(.option(rawValue: TranslationTargetLang.reverseLastSource.rawValue, title: L("按上次译文反译"), subtitle: L("例：刚译日→中，自动中→日"), isCustomAction: false))
+                }
+            }
+            if q.isEmpty {
                 built.append(.option(rawValue: TranslationTargetLang.autoZhEn.rawValue, title: L("自动互译（外→中 / 中→英）"), subtitle: L("智能识别原文语种"), isCustomAction: false))
                 if let currentLang, let custom = currentLang.customText {
                     built.append(.option(rawValue: currentLang.rawValue, title: L("自定义：%@", custom), subtitle: L("当前自定义目标"), isCustomAction: false))

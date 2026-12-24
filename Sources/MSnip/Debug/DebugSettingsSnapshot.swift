@@ -614,8 +614,17 @@ enum DebugSettingsSnapshot {
 
         LanguagePickerPopover.shared.show(anchoredTo: anchor, current: .autoZhEn, dark: true, onPick: { _ in })
         render(LanguagePickerPopover.shared.debugContentView, "language")
-        LanguagePickerPopover.shared.showReplaceTarget(anchoredTo: anchor, current: nil, dark: true, onPick: { _ in })
+        if LanguagePickerPopover.shared.debugPickReverse() { failures.append("Reverse exposed as a default target") }
+        var picked: TranslationTargetLang?
+        LanguagePickerPopover.shared.showReplaceTarget(anchoredTo: anchor, current: nil, dark: true, onPick: { picked = $0 })
         render(LanguagePickerPopover.shared.debugContentView, "replace-language")
+        if !LanguagePickerPopover.shared.debugPickReverse() || picked != .reverseLastSource {
+            failures.append("Cannot select reverse translation for replacement")
+        }
+        if TranslationService.detectReliableSourceLanguage(text: "明日の会議は何時から始まりますか？") != "ja" ||
+            TranslationService.detectReliableSourceLanguage(text: "你好") != "zh-Hans" {
+            failures.append("Reverse translation language detection failed")
+        }
         LanguagePickerPopover.shared.showSource(anchoredTo: anchor, current: .auto, dark: true, onPick: { _ in })
         render(LanguagePickerPopover.shared.debugContentView, "source-language")
 

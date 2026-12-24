@@ -24,6 +24,7 @@ final class RegionDetector: @unchecked Sendable {
     private let selfPID: pid_t
     private let axTrusted: Bool
     let hasOpenPopupMenu: Bool
+    let sourceAppKey: String?
 
     private let detectQueue = DispatchQueue(label: "top.xy.msnip.region.detect", qos: .userInteractive)
     private let preindexQueue = DispatchQueue(label: "top.xy.msnip.region.preindex", qos: .userInitiated)
@@ -54,13 +55,15 @@ final class RegionDetector: @unchecked Sendable {
         chrome: SystemChromeSnapshot,
         primaryScreenHeight: CGFloat,
         hasOpenPopupMenu: Bool = false,
-        initialSelfCandidatesByWindow: [CGWindowID: [AXCandidate]] = [:]
+        initialSelfCandidatesByWindow: [CGWindowID: [AXCandidate]] = [:],
+        sourceAppKey: String? = nil
     ) {
         self.windows = windows; self.chrome = chrome
         self.primaryScreenHeight = primaryScreenHeight
         self.selfPID = ProcessInfo.processInfo.processIdentifier
         self.axTrusted = AXIsProcessTrusted()
         self.hasOpenPopupMenu = hasOpenPopupMenu
+        self.sourceAppKey = sourceAppKey
         self.selfSubviewCandidatesByWindow = initialSelfCandidatesByWindow
     }
 
@@ -69,6 +72,7 @@ final class RegionDetector: @unchecked Sendable {
     static func captureBeforeOverlay(
         primaryScreenHeight: CGFloat? = nil,
         frontmostPID: pid_t? = nil,
+        sourceAppKey: String? = nil,
         selfWindows: SelfWindowsSnapshot = .empty,
         preindexControls: Bool = true
     ) -> RegionDetector {
@@ -119,7 +123,8 @@ final class RegionDetector: @unchecked Sendable {
             chrome: chrome,
             primaryScreenHeight: primaryH,
             hasOpenPopupMenu: hasOpenPopupMenu,
-            initialSelfCandidatesByWindow: selfWindows.subviewCandidatesByWindowID
+            initialSelfCandidatesByWindow: selfWindows.subviewCandidatesByWindowID,
+            sourceAppKey: sourceAppKey
         )
         // 不阻塞抓屏弹出：立刻在后台按前台优先顺序预索引顶层 3 个主要窗口（如飞书 + 后方终端），跨窗移动同样 0ms 命中
         if preindexControls && !hasOpenPopupMenu {

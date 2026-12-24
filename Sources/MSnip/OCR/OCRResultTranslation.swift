@@ -455,6 +455,11 @@ extension OCRResultController {
                 self.lastTranslationFailed = false
                 self.lastTranslatedSignature = requestSig
                 self.transTextView.string = res.translatedText
+                TranslationService.shared.recordReadTranslation(
+                    appKey: self.sourceAppKey,
+                    sourceText: source,
+                    explicitSource: srcLang ?? .auto
+                )
                 let fbNote = res.usedFallback ? L(" (备选)") : ""
                 let skipNote = res.skippedDefault.map { " · \($0.shortReasonText)" } ?? ""
                 let elapsed = TextTranslationPipeline.elapsedText(milliseconds: res.elapsedMs)

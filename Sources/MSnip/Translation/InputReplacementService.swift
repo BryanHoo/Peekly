@@ -66,14 +66,16 @@ enum InputReplacementService {
         }
 
         let pid = frontApp.processIdentifier
+        let appKey = TranslationService.appMemoryKey(for: frontApp)
         activeTask = Task { @MainActor in
             defer { if activeToken == token { activeTask = nil } }
-            await run(pid: pid, token: token, onRecordHistory: onRecordHistory)
+            await run(pid: pid, appKey: appKey, token: token, onRecordHistory: onRecordHistory)
         }
     }
 
     private static func run(
         pid: pid_t,
+        appKey: String?,
         token: UInt64,
         onRecordHistory: ((TextTranslationHistoryItem) -> Void)?
     ) async {
@@ -113,7 +115,11 @@ enum InputReplacementService {
             cancelActive()
         }
         defer { pending.dismiss() }
-        let targetLang = TranslationService.shared.settings.effectiveReplaceTargetLang
+        let resolved = TranslationService.shared.resolveReplaceTarget(
+            appKey: appKey,
+            draftText: target.snapshot.sourceText
+        )
+        let targetLang = resolved.target
         let res: TranslationService.RunResult
         do {
             res = try await TranslationService.shared.translateDocument(
@@ -182,8 +188,11 @@ enum InputReplacementService {
                 providerName: res.providerName,
                 profileID: res.profileID
             ))
+            let doneMsg = resolved.reversedFromMemory
+                ? L("✓ 已反译为%@", targetLang.shortDisplayName)
+                : L("✓ 已原地替换")
             ToastHUD.show(
-                message: L("✓ 已原地替换"),
+                message: doneMsg,
                 subtitle: res.skippedDefault?.localizedMessage(using: res.providerName),
                 essential: res.skippedDefault != nil
             )
