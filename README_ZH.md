@@ -34,7 +34,7 @@
 
 适用于运行 macOS 14 或更新版本的 Apple 芯片 Mac。下载 ZIP 后解压，将 **Peekly.app** 拖入「应用程序」。[下载最新版](https://github.com/BryanHoo/Peekly/releases/latest) · [更新日志](CHANGELOG.md)
 
-Peekly 0.3.0 新增曲线箭头和多行标注，支持在同一应用中将回复译回上次翻译的原文语种。[发布说明](docs/releases/v0.3.0.md)
+Peekly 0.4.0 改善划词翻译并启用新的数据目录。升级后需重新配置设置和密钥。[发布说明](docs/releases/v0.4.0.md)
 
 从源码安装时，先安装 Xcode 命令行工具（`xcode-select --install`），再运行以下命令。
 
@@ -230,7 +230,9 @@ bash scripts/install.sh --rebuild
 <a id="安装"></a>
 ## 直接下载与系统权限
 
-**从旧版升级**　Peekly 的应用标识已从 `top.xy.msnip` 改为 `com.bryanhoo.Peekly`。请退出旧版后手动安装一次，旧版更新器无法安装新标识的应用。配置和截图历史沿用原目录。首次打开请按系统提示重新授权，并检查登录项，避免同时启动旧版。
+**从旧版升级**　Peekly 的应用标识已从 `top.xy.msnip` 改为 `com.bryanhoo.Peekly`。请退出旧版后手动安装一次，旧版更新器无法安装新标识的应用。首次打开请按系统提示重新授权，并检查登录项，避免同时启动旧版。
+
+**本地数据**　配置和暂存架数据保存在 `~/Library/Application Support/Peekly/` 下的 JSON 文件中，截图历史和日志分别存放在该目录的 `History/` 和 `Logs/` 子目录。旧目录中的数据原样保留，不会自动迁移。原先保存在旧位置的设置和密钥需要重新配置。
 
 前往 [GitHub Releases](https://github.com/BryanHoo/Peekly/releases) 下载适用于 Apple 芯片（M1 及以上）的 `Peekly-v*-macOS-arm64.zip`。
 
@@ -257,14 +259,15 @@ bash scripts/install.sh --rebuild
 
 1. 在系统「隐私与安全性 › 辅助功能」中允许 Peekly，并在「设置 › 识字与翻译」开启「选中文字后显示悬浮译标」。
 2. 用鼠标拖选文字或双击选词后松开。
-3. 悬浮译标通过辅助功能读取选区、不碰剪贴板；对未暴露辅助功能选区的应用，保留选区直接按 `⌥X` 即可（密码框、远程桌面与虚拟机会主动跳过）。图片或扫描件请使用 `⌥D` 框选翻译。
+3. Peekly 优先通过辅助功能读取选区。如果应用没有提供选区，只有检测到文字光标或终端时，才会尝试临时借用剪贴板取词。终端已自动复制的文字可直接使用。密码框会跳过。
+4. 译标没有出现时，保持选中并按 `⌥X`。图片或扫描件请使用 `⌥D` 框选翻译。
 
 </details>
 
 <details>
 <summary><strong>会联网、上传截图或收集数据吗？</strong></summary>
 
-无账号、无埋点，截图默认不出本机。仅在三种情况下联网：① 主动使用你配置的在线翻译（含内置免 Key Google 翻译）、OCR 或公式接口；② 打开公式窗口时从 jsDelivr 加载固定版本、带完整性校验的 KaTeX 脚本（不上传公式，离线回退 MathML）；③ 启动、打开设置或展开菜单栏（菜单检查间隔至少 10 分钟）时向 GitHub 查询最新正式版（复用 ETag，待机零轮询）。本机 `~/Library/Logs/Peekly` 日志（约 1 MB 以内，不含截图/文本/密钥）仅在你点击「复制诊断信息」时才会导出。
+无账号、无埋点，截图默认不出本机。仅在三种情况下联网：① 主动使用你配置的在线翻译（含内置免 Key Google 翻译）、OCR 或公式接口；② 打开公式窗口时从 jsDelivr 加载固定版本、带完整性校验的 KaTeX 脚本（不上传公式，离线回退 MathML）；③ 启动、打开设置或展开菜单栏（菜单检查间隔至少 10 分钟）时向 GitHub 查询最新正式版（复用 ETag，待机零轮询）。本机 `~/Library/Application Support/Peekly/Logs` 日志（约 1 MB 以内，不含截图/文本/密钥）仅在你点击「复制诊断信息」时才会导出。
 
 </details>
 

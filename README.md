@@ -33,7 +33,7 @@ Zero third-party dependencies · 0% idle CPU · Local-first privacy · Free for 
 
 On an Apple silicon Mac running macOS 14 or later, download the ZIP, unzip it, and drag **Peekly.app** into Applications. [Download the latest release](https://github.com/BryanHoo/Peekly/releases/latest) · [Changelog](CHANGELOG.md)
 
-Peekly 0.3.0 adds curved arrows and multiline annotations, and can translate replies back into the source language last used in the same app. [Release notes](docs/releases/v0.3.0.md)
+Peekly 0.4.0 improves selection translation and uses a new data folder. Existing settings and API keys need to be reconfigured. [Release notes](docs/releases/v0.4.0.md)
 
 To build from source, install Xcode Command Line Tools (`xcode-select --install`), then run the following commands.
 
@@ -229,7 +229,9 @@ Built exclusively on Apple's built-in frameworks (AppKit, ScreenCaptureKit, Visi
 <a id="install"></a>
 ## Direct Download & Permissions
 
-**Upgrading from an older build**　Peekly’s bundle ID changed from `top.xy.msnip` to `com.bryanhoo.Peekly`. Quit the old app and install the new build manually once. The old updater only accepts the previous ID. Settings and screenshot history stay in their existing folders. Review permission prompts and login items to keep the old app from launching alongside Peekly.
+**Upgrading from an older build**　Peekly’s bundle ID changed from `top.xy.msnip` to `com.bryanhoo.Peekly`. Quit the old app and install the new build manually once. The old updater only accepts the previous ID. Review permission prompts and login items to keep the old app from launching alongside Peekly.
+
+**Local data**　Peekly stores JSON settings and shelf items in `~/Library/Application Support/Peekly/`, screenshot history in `History/`, and logs in `Logs/` under the same folder. Peekly leaves older data untouched. Reconfigure any settings and API keys you used with the old storage locations.
 
 Download `Peekly-v*-macOS-arm64.zip` for Apple silicon (M1 and later) from [GitHub Releases](https://github.com/BryanHoo/Peekly/releases).
 
@@ -256,14 +258,15 @@ When switching from an older ad-hoc build to the Developer ID-signed release, gr
 
 1. Enable Peekly in **System Settings › Privacy & Security › Accessibility**, then turn on **Show floating button on text selection** in **Settings › OCR & Translate**.
 2. Drag across text or double-click a word, then release.
-3. The floating icon reads selections via Accessibility without touching your clipboard. In apps that don't expose selections to Accessibility, press `⌥X` instead (password fields, remote desktop, and VMs are intentionally skipped). For images or scanned pages, use `⌥D`.
+3. Peekly reads selections through Accessibility first. If the app doesn't expose a selection, Peekly may temporarily use the clipboard when it detects a text cursor or terminal. It can also use text the terminal automatically copied. Password fields are skipped.
+4. If the button doesn't appear, keep the text selected and press `⌥X`. For images or scanned pages, use `⌥D`.
 
 </details>
 
 <details>
 <summary><strong>Does it go online, upload screenshots, or collect data?</strong></summary>
 
-No accounts, no analytics, and captures stay on your Mac. Network requests only happen in three cases: (1) when you actively invoke a configured cloud/LLM translation, OCR, or math endpoint (including built-in keyless Google Translate); (2) loading a pinned, integrity-checked KaTeX script from jsDelivr in the math window (nothing uploaded; falls back to offline MathML); (3) checking GitHub for the latest stable release at launch, when opening Settings, or when opening the menu bar menu after a 10-minute cooldown (ETag reuse, zero idle polling). Local logs in `~/Library/Logs/Peekly` (~1 MB max, no screenshots/text/keys) never leave your Mac unless you click Copy Diagnostics.
+No accounts, no analytics, and captures stay on your Mac. Network requests only happen in three cases: (1) when you actively invoke a configured cloud/LLM translation, OCR, or math endpoint (including built-in keyless Google Translate); (2) loading a pinned, integrity-checked KaTeX script from jsDelivr in the math window (nothing uploaded; falls back to offline MathML); (3) checking GitHub for the latest stable release at launch, when opening Settings, or when opening the menu bar menu after a 10-minute cooldown (ETag reuse, zero idle polling). Local logs in `~/Library/Application Support/Peekly/Logs` (~1 MB max, no screenshots/text/keys) never leave your Mac unless you click Copy Diagnostics.
 
 </details>
 
