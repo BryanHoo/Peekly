@@ -147,21 +147,12 @@ package enum PeeklyIdentity {
     package static let bundleID = "com.bryanhoo.Peekly"
     package static let legacyID = "top.xy.msnip"
 
-    /// 只迁移用户主动选择的偏好。权限凭据和更新缓存绑定旧应用身份，不能带到新版。
-    package static func migratePreferences(_ defaults: UserDefaults, from legacy: String, to current: String) {
-        var domain = defaults.persistentDomain(forName: current) ?? [:]
-        let marker = "Peekly.migratedMSnipPreferences"
-        guard domain[marker] == nil else { return }
-        let old = defaults.persistentDomain(forName: legacy) ?? [:]
-        for (key, value) in old where domain[key] == nil {
-            if key == "AppleLanguages" || key == "msnip.dismissedDefaultHotKeyHints" ||
-                key.hasPrefix("MSnip.SettingsWindow.") || key.hasPrefix("MSnip.ResultWindow.") {
-                domain[key] = value
-            }
-        }
-        domain[marker] = true
-        defaults.setPersistentDomain(domain, forName: current)
-    }
+    /// 所有本地配置、历史和日志只使用 Peekly 目录。读取时不创建目录，也不回退到旧版数据。
+    package static let supportDirectory: URL = {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support", isDirectory: true)
+        return base.appendingPathComponent("Peekly", isDirectory: true)
+    }()
 }
 
 /// 命令行参数与 `peekly://` URL Scheme 统一启动动作（适配 Raycast / Alfred / Apple Shortcuts / 终端联动）

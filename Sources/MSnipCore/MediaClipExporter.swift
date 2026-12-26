@@ -351,7 +351,7 @@ public enum MediaClipExporter {
 
         let clampedLongSide = min(1280, max(480, gifMaxLongSide))
         let spoolURL = outputURL.deletingLastPathComponent()
-            .appendingPathComponent(".msnip-mp4togif-\(UUID().uuidString).bin")
+            .appendingPathComponent(".peekly-mp4togif-\(UUID().uuidString).bin")
         let spooler = GIFDiskSpooler(spoolFileURL: spoolURL, maxLongSide: clampedLongSide)
         defer { spooler.cleanup() }
 

@@ -53,12 +53,12 @@ enum ResultWindowKind: String {
     case latex
     case textTranslate
 
-    private var frameKey: String { "MSnip.ResultWindow.frame.\(rawValue)" }
-    private var fixedFrameKey: String { "MSnip.ResultWindow.fixedFrame.\(rawValue)" }
+    private var frameKey: String { "Peekly.ResultWindow.frame.\(rawValue)" }
+    private var fixedFrameKey: String { "Peekly.ResultWindow.fixedFrame.\(rawValue)" }
     private var pinKey: String {
         self == .ocr
-            ? "MSnip.ResultWindow.alwaysOnTop.v3.\(rawValue)"
-            : "MSnip.ResultWindow.alwaysOnTop.v2.\(rawValue)"
+            ? "Peekly.ResultWindow.alwaysOnTop.v3.\(rawValue)"
+            : "Peekly.ResultWindow.alwaysOnTop.v2.\(rawValue)"
     }
 
     var isAlwaysOnTop: Bool {
@@ -147,7 +147,7 @@ struct ResultPaneLayout {
 
 /// OCR / LaTeX 对照窗口共用标题栏置顶按钮、深浅色外观切换、窗口层级控制与卡片工厂
 enum ResultWindowChrome {
-    private static let appearanceKey = "MSnip.ResultWindow.appearanceMode"
+    private static let appearanceKey = "Peekly.ResultWindow.appearanceMode"
 
     @MainActor
     static var prefersDarkAppearance: Bool {

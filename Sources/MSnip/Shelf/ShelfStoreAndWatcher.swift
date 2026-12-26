@@ -24,19 +24,13 @@ enum ShelfCardItem: Identifiable {
     }
 }
 
-/// 顶部暂存架（MSnip Shelf）数据仓库：
+/// 顶部暂存架数据仓库：
 /// 截图直接复用 `CaptureHistoryRing` 磁盘缓存（零重复落盘），额外仅轻量持久化用户拖入的文件路径与文本片段。
 @MainActor
 final class ShelfStore {
     static let imageExtensions: Set<String> = ["png", "jpg", "jpeg", "webp", "heic", "gif", "tiff", "bmp"]
     private static let maxCustomCount = 16
-    private static let storeURL: URL = {
-        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
-            ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Application Support")
-        let dir = base.appendingPathComponent("MSnip", isDirectory: true)
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        return dir.appendingPathComponent("shelf.json")
-    }()
+    private static let storeURL = PeeklyIdentity.supportDirectory.appendingPathComponent("shelf.json")
 
     private(set) var customItems: [ShelfCustomItem] = []
 
@@ -135,7 +129,12 @@ final class ShelfStore {
     }
 
     private func save() {
-        if let data = try? JSONEncoder().encode(customItems) { try? data.write(to: Self.storeURL, options: .atomic) }
+        do {
+            try FileManager.default.createDirectory(at: PeeklyIdentity.supportDirectory, withIntermediateDirectories: true)
+            try JSONEncoder().encode(customItems).write(to: Self.storeURL, options: .atomic)
+        } catch {
+            MSnipLog.error(.config, "Saving shelf.json failed", error: error)
+        }
     }
 }
 

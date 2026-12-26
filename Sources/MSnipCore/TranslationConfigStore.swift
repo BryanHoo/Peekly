@@ -409,17 +409,12 @@ public struct TranslationSettingsConfig: Codable, Equatable, Sendable {
         }
     }
 
-    public static var storageURL: URL {
-        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
-            ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Application Support")
-        let dir = base.appendingPathComponent("MSnip", isDirectory: true)
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        return dir.appendingPathComponent("translation_providers.json")
-    }
+    public static let storageURL = PeeklyIdentity.supportDirectory.appendingPathComponent("translation_providers.json")
+    private static let keychainPreferenceKey = "Peekly.preferKeychainStorage"
 
-    /// 轻量读取是否启用钥匙串加密（首次升级尚未写入 UserDefaults 时按需回读本地 JSON 布尔位，零钥匙串 IPC）
+    /// 首次读取时从本地 JSON 缓存钥匙串开关，避免访问钥匙串。
     public static func cachedPreferKeychainFlag() -> Bool {
-        let key = "MSnip.preferKeychainStorage"
+        let key = keychainPreferenceKey
         if UserDefaults.standard.object(forKey: key) != nil { return UserDefaults.standard.bool(forKey: key) }
         let prefer = (try? Data(contentsOf: storageURL))
             .flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
@@ -441,7 +436,7 @@ public struct TranslationSettingsConfig: Codable, Equatable, Sendable {
             if customURL == nil { initial.save(secretStore: secretStore) }
             return initial
         }
-        if customURL == nil { UserDefaults.standard.set(decoded.preferKeychainStorage, forKey: "MSnip.preferKeychainStorage") }
+        if customURL == nil { UserDefaults.standard.set(decoded.preferKeychainStorage, forKey: Self.keychainPreferenceKey) }
         if decoded.preferKeychainStorage, let vault {
             for i in decoded.profiles.indices where decoded.profiles[i].apiKey.isEmpty {
                 if let s = vault.readSecret(account: keychainAccount(for: decoded.profiles[i].id)), !s.isEmpty { decoded.profiles[i].apiKey = s }
@@ -468,7 +463,7 @@ public struct TranslationSettingsConfig: Codable, Equatable, Sendable {
             }
         }
         guard credentials.save(diskCopy, to: customURL ?? Self.storageURL) else { return false }
-        if customURL == nil { UserDefaults.standard.set(preferKeychainStorage, forKey: "MSnip.preferKeychainStorage") }
+        if customURL == nil { UserDefaults.standard.set(preferKeychainStorage, forKey: Self.keychainPreferenceKey) }
         return true
     }
 

@@ -37,7 +37,7 @@ public enum OCREngineKind: String, CaseIterable, Codable, Sendable {
     }
 }
 
-/// 文字识别 (OCR) 引擎偏好配置（持久化于 `Application Support/MSnip/ocr_config.json`，支持可选钥匙串加密）
+/// 文字识别 (OCR) 引擎偏好配置（持久化于 `Application Support/Peekly/ocr_config.json`，支持可选钥匙串加密）
 public struct OCRRecognitionConfig: Codable, Equatable, Sendable {
     public var engineKind: OCREngineKind = .appleVision
     /// 视觉大模型接口 ID（为空时自动跟随「模型与服务」当前启用大模型）
@@ -85,11 +85,7 @@ public struct OCRRecognitionConfig: Codable, Equatable, Sendable {
         customResponsePath = try c.decodeIfPresent(String.self, forKey: .customResponsePath) ?? "data.*.text"
     }
 
-    private static var configURL: URL {
-        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
-            ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support", isDirectory: true)
-        return base.appendingPathComponent("Peekly", isDirectory: true).appendingPathComponent("ocr_config.json")
-    }
+    private static let configURL = PeeklyIdentity.supportDirectory.appendingPathComponent("ocr_config.json")
 
     public static func load(from customURL: URL? = nil, secretStore: CredentialStoring? = nil) -> OCRRecognitionConfig {
         let url = customURL ?? configURL
@@ -228,7 +224,7 @@ public enum LatexEngineKind: String, CaseIterable, Codable, Sendable {
     }
 }
 
-/// LaTeX 公式识别偏好配置（轻量 JSON 持久化在 `Application Support/MSnip/latex.json`）
+/// LaTeX 公式识别偏好配置（轻量 JSON 持久化在 `Application Support/Peekly/latex.json`）
 public struct LatexRecognitionConfig: Codable, Equatable, Sendable {
     public var engineKind: LatexEngineKind = .autoVisionLLM
     public var preferredWrap: LatexWrapFormat = .blockDollar
@@ -240,11 +236,7 @@ public struct LatexRecognitionConfig: Codable, Equatable, Sendable {
 
     public init() {}
 
-    private static var configURL: URL {
-        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
-            ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support", isDirectory: true)
-        return base.appendingPathComponent("Peekly", isDirectory: true).appendingPathComponent("latex.json")
-    }
+    private static let configURL = PeeklyIdentity.supportDirectory.appendingPathComponent("latex.json")
 
     public static func load(from customURL: URL? = nil, secretStore: CredentialStoring? = nil) -> LatexRecognitionConfig {
         let url = customURL ?? configURL

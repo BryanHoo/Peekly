@@ -2,6 +2,14 @@ import CoreGraphics
 import Foundation
 import MSnipCore
 
+func testPeeklyStorage() {
+    let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        .appendingPathComponent("Peekly", isDirectory: true)
+    check(TranslationSettingsConfig.storageURL == support.appendingPathComponent("translation_providers.json"),
+          "翻译配置应保存在 Peekly 的应用支持目录")
+    check(KeychainCredentialStore().service == "com.bryanhoo.Peekly.credentials", "密钥应使用 Peekly 独立的钥匙串服务")
+}
+
 /// 固定时钟，只在本次测试的临时目录里生成空白样本。
 func testTemporaryMediaRetention() {
     let fm = FileManager.default
@@ -25,8 +33,8 @@ func testTemporaryMediaRetention() {
         let retained = try file(.recordings, "Peekly-1700000000004.gif", 90000)
         let saved = try file(.recordings, "Peekly-20261221-170151-010.mp4", 90000)
         let other = try file(.recordings, "Peekly-notes.txt", 90000)
-        let spool = try file(.recordings, ".msnip-gifspool-\(UUID().uuidString).bin", 90000)
-        let conversion = try file(.recordings, ".msnip-mp4togif-\(UUID().uuidString).bin", 90000)
+        let spool = try file(.recordings, ".peekly-gifspool-\(UUID().uuidString).bin", 90000)
+        let conversion = try file(.recordings, ".peekly-mp4togif-\(UUID().uuidString).bin", 90000)
         let directory = root.appendingPathComponent("PeeklyClips/Peekly-1700000000005.mp4")
         try fm.createDirectory(at: directory, withIntermediateDirectories: false)
         try fm.setAttributes([.modificationDate: now.addingTimeInterval(-90000)], ofItemAtPath: directory.path)

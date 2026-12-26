@@ -143,8 +143,8 @@ extension TranslationSettingsWindow {
     static let defaultWindowSize = NSSize(width: 840, height: 620)
     static let minWindowSize = NSSize(width: 620, height: 460)
     static let tabSymbols = ["slider.horizontal.3", "command", "text.viewfinder", "cpu"]
-    static let savedSizeDefaultsKey = "MSnip.SettingsWindow.size"
-    static let pinnedDefaultsKey = "MSnip.SettingsWindow.pinned"
+    static let savedSizeDefaultsKey = "Peekly.SettingsWindow.size"
+    static let pinnedDefaultsKey = "Peekly.SettingsWindow.pinned"
 
     /// 宽窗保持 28pt 留白，缩窄至 620pt 时平滑收紧到 16pt，为内容腾出 24pt 呼吸空间
     static func adaptiveSidePad(for width: CGFloat) -> CGFloat {

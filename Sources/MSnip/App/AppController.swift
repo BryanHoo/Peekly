@@ -102,7 +102,6 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMe
     func applicationDidFinishLaunching(_ notification: Notification) {
         DiagnosticLogging.logLaunchEnvironment()
         let launchOrigin = Self.currentLaunchOrigin()
-        LaunchAtLoginManager.upgradeLegacyAgentIfNeeded()
         AppAppearanceCoordinator.shared.start(
             initialMode: config.appearanceMode,
             initialSurfaceStyle: config.surfaceStyle,

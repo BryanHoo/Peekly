@@ -128,7 +128,7 @@ struct CredentialFileWrite {
 public struct KeychainCredentialStore: CredentialStoring {
     public let service: String
 
-    public init(service: String = "top.xy.msnip.credentials") {
+    public init(service: String = "com.bryanhoo.Peekly.credentials") {
         self.service = service
     }
 

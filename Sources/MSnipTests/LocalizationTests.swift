@@ -88,7 +88,7 @@ func testLocalization() {
     check(MSnipL10n.resolveLanguage(preferredLocalizations: []) == .simplifiedChinese, "无首选本地化时回落中文原文")
 
     // 3) 界面语言偏好写入/清除本应用域的 AppleLanguages
-    let suite = "top.xy.msnip.l10n-test-\(UUID().uuidString)"
+    let suite = "com.bryanhoo.Peekly.l10n-test-\(UUID().uuidString)"
     let defaults = UserDefaults(suiteName: suite)!
     defer { defaults.removePersistentDomain(forName: suite) }
     check(MSnipInterfaceLanguage.current(defaults: defaults, bundleID: suite) == .system, "未设置时应跟随系统")

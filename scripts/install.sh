@@ -10,7 +10,7 @@ SRC_APP="$ROOT_DIR/dist/$APP_NAME.app"
 DEST_APP="/Applications/$APP_NAME.app"
 LSREGISTER="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
 
-# 改名之前的应用可能还在录屏，避免强制中断或让新旧实例同时写入历史。
+# 改名之前的应用可能还在录屏，避免强制中断或让新旧实例抢占快捷键。
 if pgrep -x MSnip >/dev/null; then
     echo "请先退出旧版 MSnip 后重新安装。" >&2
     exit 1

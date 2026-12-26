@@ -30,16 +30,13 @@ if alreadyRunning {
     exit(0)
 }
 
-// 新旧应用共用历史、配置和快捷键。旧版可能仍在录屏，必须让用户先完成操作再退出。
+// 新旧应用可能抢占同一组快捷键。旧版可能仍在录屏，让用户先完成操作再退出。
 if NSRunningApplication.runningApplications(withBundleIdentifier: PeeklyIdentity.legacyID).contains(where: { $0.processIdentifier != myPID }) {
     _ = NSApplication.shared
     let alert = NSAlert()
     alert.messageText = L("请先退出旧版 MSnip 或 Peekly，再打开新版")
     alert.runModal()
     exit(0)
-}
-if Bundle.main.bundleIdentifier == PeeklyIdentity.bundleID {
-    PeeklyIdentity.migratePreferences(.standard, from: PeeklyIdentity.legacyID, to: bundleID)
 }
 
 // 仅主实例挂载本地诊断日志（转发命令的第二实例 0.01s 即退出，不写日志）

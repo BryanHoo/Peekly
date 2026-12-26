@@ -2,12 +2,10 @@ import AppKit
 import Foundation
 import MSnipCore
 
-/// 应用层诊断日志接入：启动时挂载 `~/Library/Logs/Peekly/peekly.log`、捕获未处理的 Objective-C 异常，
+/// 应用层诊断日志接入：启动时挂载 `~/Library/Application Support/Peekly/Logs/peekly.log`、捕获未处理的 Objective-C 异常，
 /// 并为「复制诊断信息」拼装最近日志与崩溃报告摘要（只在用户主动复制时才离开本机）。
 enum DiagnosticLogging {
-    static let logDirectory: URL = FileManager.default
-        .urls(for: .libraryDirectory, in: .userDomainMask)[0]
-        .appendingPathComponent("Logs/Peekly", isDirectory: true)
+    static let logDirectory = PeeklyIdentity.supportDirectory.appendingPathComponent("Logs", isDirectory: true)
     static var logFileURL: URL { logDirectory.appendingPathComponent("peekly.log") }
 
     /// 诊断信息中附带的最近日志行数（约 15 KB，便于直接粘贴进 GitHub Issue）

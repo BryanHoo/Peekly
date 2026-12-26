@@ -3,7 +3,6 @@ import MSnipCore
 
 /// 检查更新：版本号解析与比较、GitHub 发布信息解析（含不可信链接与预发布过滤）、检查间隔
 func testUpdateCheck() {
-    testIdentityMigration()
     // 1) 版本号：允许 v 前缀，缺的段补 0，逐段按数字而不是按字符串比较
     check(AppVersion("v1.2.0")?.description == "1.2.0" && AppVersion("1.2")?.components == [1, 2], "应解析 v 前缀与两段版本号")
     check(AppVersion("1.2") == AppVersion("1.2.0"), "1.2 与 1.2.0 应视为同一版本")
@@ -174,24 +173,4 @@ func testUpdateCheck() {
     } else {
         check(false, "Resources/MSnip.entitlements 必须存在且为合法的 PropertyList XML")
     }
-}
-
-private func testIdentityMigration() {
-    let old = "peekly-tests-\(UUID()).old", new = "peekly-tests-\(UUID()).new"
-    let defaults = UserDefaults.standard
-    defer {
-        defaults.removePersistentDomain(forName: old)
-        defaults.removePersistentDomain(forName: new)
-    }
-    defaults.setPersistentDomain(["AppleLanguages": ["en"], "MSnip.SettingsWindow.pinned": true,
-                                  "MSnipScreenCaptureTCCRecord": "legacy", "MSnipUpdateLatestPage": "legacy"], forName: old)
-    defaults.setPersistentDomain(["MSnip.SettingsWindow.pinned": false], forName: new)
-    PeeklyIdentity.migratePreferences(defaults, from: old, to: new)
-    let migrated = defaults.persistentDomain(forName: new)!
-    check(migrated["AppleLanguages"] as? [String] == ["en"], "迁移用户选择的语言")
-    check(migrated["MSnip.SettingsWindow.pinned"] as? Bool == false, "保留新版已有设置")
-    check(migrated["MSnipScreenCaptureTCCRecord"] == nil && migrated["MSnipUpdateLatestPage"] == nil, "不能沿用旧身份的授权与更新缓存")
-    MSnipInterfaceLanguage.apply(.system, defaults: defaults, bundleID: new)
-    PeeklyIdentity.migratePreferences(defaults, from: old, to: new)
-    check(MSnipInterfaceLanguage.current(defaults: defaults, bundleID: new) == .system, "第二次启动不得恢复用户已重置的旧设置")
 }

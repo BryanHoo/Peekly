@@ -40,7 +40,7 @@ package enum TemporaryMedia {
     private var filePattern: String {
         switch self {
         case .recordings:
-            return #"^(?:Peekly-(?:edit-)?[0-9]{13}\.(?:gif|mp4)|\.msnip-(?:gifspool|mp4togif)-[0-9A-Fa-f-]{36}\.bin)\z"#
+            return #"^(?:Peekly-(?:edit-)?[0-9]{13}\.(?:gif|mp4)|\.peekly-(?:gifspool|mp4togif)-[0-9A-Fa-f-]{36}\.bin)\z"#
         case .clipboard:
             return #"^[^/]+\.png\z"#
         case .drag:

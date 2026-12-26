@@ -89,7 +89,7 @@ enum ScreenCapturer {
             if newValue { UserDefaults.standard.set(codeIdentity, forKey: tccRecordKey) } else { UserDefaults.standard.removeObject(forKey: tccRecordKey) }
         }
     }
-    private static let tccRecordKey = "MSnipScreenCaptureTCCRecord"
+    private static let tccRecordKey = "PeeklyScreenCaptureTCCRecord"
     /// ad-hoc 签名的授权记录绑定 CDHash，换了二进制旧记录就不算数；取不到签名信息时退回版本号
     private static let codeIdentity: String = {
         var code: SecCode?

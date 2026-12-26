@@ -151,8 +151,7 @@ public final class CaptureHistoryRing: @unchecked Sendable {
                 onWriteFailure: (@MainActor @Sendable () -> Void)? = nil) {
         self.onWriteFailure = onWriteFailure
         self._maxCount = CaptureHistoryLimitPolicy.clamped(maxCount)
-        let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first ?? FileManager.default.temporaryDirectory
-        self.directoryURL = directoryURL ?? base.appendingPathComponent("top.xy.msnip/History", isDirectory: true)
+        self.directoryURL = directoryURL ?? PeeklyIdentity.supportDirectory.appendingPathComponent("History", isDirectory: true)
         self.indexURL = self.directoryURL.appendingPathComponent("index.json")
         try? FileManager.default.createDirectory(at: self.directoryURL, withIntermediateDirectories: true)
         loadIndex()

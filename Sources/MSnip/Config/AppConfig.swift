@@ -4,7 +4,7 @@ import MSnipCore
 import ServiceManagement
 import UniformTypeIdentifiers
 
-/// 应用持久化配置（存储于 ~/Library/Application Support/MSnip/config.json）
+/// 应用持久化配置（存储于 ~/Library/Application Support/Peekly/config.json）
 struct AppConfig: Codable {
     var hotKeyPreset: HotKeyPreset = .optASD
     var hotKeysEnabled: Bool = true
@@ -281,13 +281,7 @@ struct AppConfig: Codable {
         }
     }
 
-    static var configURL: URL {
-        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
-            ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Application Support")
-        let dir = base.appendingPathComponent("MSnip", isDirectory: true)
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        return dir.appendingPathComponent("config.json")
-    }
+    static let configURL = PeeklyIdentity.supportDirectory.appendingPathComponent("config.json")
 
     static func load() -> AppConfig {
         guard let data = try? Data(contentsOf: configURL) else { return AppConfig() }
@@ -324,6 +318,7 @@ struct AppConfig: Codable {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         do {
+            try FileManager.default.createDirectory(at: PeeklyIdentity.supportDirectory, withIntermediateDirectories: true)
             try encoder.encode(self).write(to: Self.configURL, options: .atomic)
         } catch {
             MSnipLog.error(.config, "Saving config.json failed", error: error)
@@ -339,7 +334,7 @@ struct AppConfig: Codable {
 
 /// 开机自启管理：优先 SMAppService；注册失败或未以 .app 运行（如 swift run）时回退 LaunchAgents plist
 enum LaunchAtLoginManager {
-    private static let agentLabel = "top.xy.msnip.launch"
+    private static let agentLabel = PeeklyIdentity.bundleID + ".launch"
     private static var cachedEnabled: Bool?
 
     private static var plistURL: URL {
@@ -363,23 +358,6 @@ enum LaunchAtLoginManager {
         }
         cachedEnabled = enabled
         return enabled
-    }
-
-    /// 复用旧标签，避免同一用户注册两个登录项。只在正式安装位置迁移旧版路径。
-    static func upgradeLegacyAgentIfNeeded() {
-        guard let data = try? Data(contentsOf: plistURL),
-              var plist = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
-              plist["Label"] as? String == agentLabel,
-              let args = plist["ProgramArguments"] as? [String], !args.isEmpty else { return }
-        var updated = args
-        if args[0] == "/Applications/MSnip.app/Contents/MacOS/MSnip",
-           Bundle.main.executablePath == "/Applications/Peekly.app/Contents/MacOS/Peekly" {
-            updated[0] = "/Applications/Peekly.app/Contents/MacOS/Peekly"
-        }
-        if !updated.contains("--tray") { updated.append("--tray") }
-        guard updated != args else { return }
-        plist["ProgramArguments"] = updated
-        _ = writeAgentPlist(plist)
     }
 
     private static func writeAgentPlist(_ plist: [String: Any]) -> Bool {

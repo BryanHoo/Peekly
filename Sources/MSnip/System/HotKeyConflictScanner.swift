@@ -36,7 +36,7 @@ enum HotKeyConflictScanner {
     private static let probeSignature: OSType = 0x4D53_5052 // 'MSPR'
     private static let fnModifierBit: Int = 0x20000
     private static let carbonModMask: Int = Int(cmdKey | optionKey | controlKey | shiftKey)
-    private static let dismissedDefaultsKey = "msnip.dismissedDefaultHotKeyHints"
+    private static let dismissedDefaultsKey = "Peekly.dismissedDefaultHotKeyHints"
 
     static var dismissedDefaultKeys: Set<String> {
         Set(UserDefaults.standard.stringArray(forKey: dismissedDefaultsKey) ?? [])

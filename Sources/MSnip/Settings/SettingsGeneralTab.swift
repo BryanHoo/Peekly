@@ -669,7 +669,7 @@ extension TranslationSettingsWindow {
         }
 
         bakCard.addHairline(atY: rowH)
-        let diagTip = L("复制系统版本、芯片架构、屏幕拓扑、权限状态、近期崩溃报告与最近运行日志到剪贴板，便于反馈问题（不含密钥、截图或识别内容；日志只存于本机 ~/Library/Logs/Peekly）")
+        let diagTip = L("复制系统版本、芯片架构、屏幕拓扑、权限状态、近期崩溃报告与最近运行日志到剪贴板，便于反馈问题（不含密钥、截图或识别内容；日志只存于本机 ~/Library/Application Support/Peekly/Logs）")
         addRowLabel(L("诊断信息与日志"), y: rowH, height: rowH, in: bakCard, toolTip: diagTip)
         placeBakBtn(logBtn, x: leftBtnX, y: rowH + segY, tip: L("在访达中显示本地运行日志 peekly.log")) { DiagnosticLogging.revealLogFile() }
         placeBakBtn(diagBtn, x: rightBtnX, y: rowH + segY) { [weak self] in

@@ -83,7 +83,7 @@ public final class MediaClipEncoder: @unchecked Sendable {
         // 60_000 时基下按目标帧率动态设置最小单调步进（120fps 约 3.75ms，避免 120Hz 帧被量化降帧）
         self.minVideoStepTicks = max(60, Int64((Double(Self.videoTimescale) / Double(resolvedFPS) * 0.45).rounded()))
         let spoolURL = outputURL.deletingLastPathComponent()
-            .appendingPathComponent(".msnip-gifspool-\(UUID().uuidString).bin")
+            .appendingPathComponent(".peekly-gifspool-\(UUID().uuidString).bin")
         self.gifSpooler = GIFDiskSpooler(spoolFileURL: spoolURL, maxLongSide: options.clampedGifMaxLongSide)
         try? FileManager.default.removeItem(at: outputURL)
     }

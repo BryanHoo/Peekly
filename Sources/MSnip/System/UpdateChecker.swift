@@ -32,17 +32,17 @@ final class UpdateChecker {
     private var pendingCompletions: [(Outcome) -> Void] = []
 
     private enum Key {
-        static let ignoredVersion = "MSnipUpdateIgnoredVersion"
-        static let latestVersion = "MSnipUpdateLatestVersion"
-        static let latestPage = "MSnipUpdateLatestPage"
-        static let latestAssetName = "MSnipUpdateLatestAssetName"
-        static let latestAssetURL = "MSnipUpdateLatestAssetURL"
-        static let latestAssetSHA256 = "MSnipUpdateLatestAssetSHA256"
-        static let latestAssetSize = "MSnipUpdateLatestAssetSize"
-        static let latestNotes = "MSnipUpdateLatestNotes"
-        static let latestNotesChecked = "MSnipUpdateLatestNotesChecked"
-        static let lastCheckedAt = "MSnipUpdateLastCheckedAt"
-        static let etag = "MSnipUpdateETag"
+        static let ignoredVersion = "PeeklyUpdateIgnoredVersion"
+        static let latestVersion = "PeeklyUpdateLatestVersion"
+        static let latestPage = "PeeklyUpdateLatestPage"
+        static let latestAssetName = "PeeklyUpdateLatestAssetName"
+        static let latestAssetURL = "PeeklyUpdateLatestAssetURL"
+        static let latestAssetSHA256 = "PeeklyUpdateLatestAssetSHA256"
+        static let latestAssetSize = "PeeklyUpdateLatestAssetSize"
+        static let latestNotes = "PeeklyUpdateLatestNotes"
+        static let latestNotesChecked = "PeeklyUpdateLatestNotesChecked"
+        static let lastCheckedAt = "PeeklyUpdateLastCheckedAt"
+        static let etag = "PeeklyUpdateETag"
     }
 
     private var lastCheckedDate: Date? {
@@ -259,7 +259,7 @@ final class UpdateChecker {
                 self?.isInstalling = false
                 self?.lastProgressFraction = 0.02
             }
-            let stageDir = FileManager.default.temporaryDirectory.appendingPathComponent("msnip-upd-\(UUID().uuidString)", isDirectory: true)
+            let stageDir = FileManager.default.temporaryDirectory.appendingPathComponent("peekly-upd-\(UUID().uuidString)", isDirectory: true)
             defer { try? FileManager.default.removeItem(at: stageDir) }
             do {
                 try FileManager.default.createDirectory(at: stageDir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
