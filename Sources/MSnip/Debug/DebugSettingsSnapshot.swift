@@ -271,7 +271,9 @@ enum DebugSettingsSnapshot {
         var copies = 0
         overlay.onFinishCopy = { _, _, _ in copies += 1 }
         overlay.dragOp = .creatingSelection(anchor: CGPoint(x: 10, y: 10))
+        _ = ExternalCopyGuard.shouldDiscard(drag, responder: overlay)
         overlay.mouseDragged(with: drag)
+        _ = ExternalCopyGuard.shouldDiscard(up, responder: overlay)
         overlay.mouseUp(with: up)
         for enabled in [true, false] {
             let legacy = Data("{\"autoSnapEnabled\":\(enabled)}".utf8)
@@ -293,15 +295,31 @@ enum DebugSettingsSnapshot {
             }
         }
         let external = Int64(getpid()) + 1
-        let cases = [(external, 8, 0), (0, 15, 1), (Int64(getpid()), 20, 2), (external, 200, 2), (external, 210, 3), (external, 300, 4)]
+        let cases = [(external, 8, 0), (0, 15, 1), (Int64(getpid()), 20, 2),
+                     (external, 600, 2), (external, 620, 3), (external, 640, 3), (external, 1000, 4)]
         for (pid, delay, expected) in cases {
-            // 在 210ms 模拟用户按住 Command，经映射工具转发的实际复制必须放行。
-            overlay.hardwareCommandDown = { delay == 210 }
+            // 物理右 ⌘ 按下时允许改键工具转发 C，松开后仍在原拖动保护期内。
+            if delay == 620 || delay == 640 {
+                let down = delay == 620
+                guard let modifier = CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(kVK_RightCommand), keyDown: down)
+                else { return ["Missing modifier event"] }
+                modifier.type = .flagsChanged
+                modifier.flags = down ? .maskCommand : []
+                modifier.timestamp = UInt64(up.timestamp * 1_000_000_000) + UInt64(delay - 1) * 1_000_000
+                modifier.setIntegerValueField(.eventSourceUnixProcessID, value: 0)
+                guard let flags = NSEvent(cgEvent: modifier) else { return ["Missing Command key"] }
+                _ = ExternalCopyGuard.shouldDiscard(flags, responder: overlay)
+            }
             guard let key = CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(kVK_ANSI_C), keyDown: true) else { return ["Missing copy event"] }
             key.flags = .maskCommand
             key.timestamp = UInt64(up.timestamp * 1_000_000_000) + UInt64(delay) * 1_000_000
             key.setIntegerValueField(.eventSourceUnixProcessID, value: pid)
-            guard let event = NSEvent(cgEvent: key), overlay.performKeyEquivalent(with: event), copies == expected else {
+            guard let event = NSEvent(cgEvent: key) else { return ["Missing copy event"] }
+            if ExternalCopyGuard.shouldDiscard(event, responder: editor) { return ["Blocked text copy"] }
+            if !ExternalCopyGuard.shouldDiscard(event, responder: overlay) {
+                guard overlay.performKeyEquivalent(with: event) else { return ["Missing copy shortcut"] }
+            }
+            guard copies == expected else {
                 return ["Unexpected copy after drag at +\(delay)ms: \(copies)"]
             }
         }
@@ -383,7 +401,7 @@ enum DebugSettingsSnapshot {
     @MainActor
     private static func auditQuickSaveDelivery() -> [String] {
         guard let image = sampleImage(width: 160, height: 120) else { return ["Missing quick save fixture"] }
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("MSnipQuickSave-\(UUID().uuidString)")
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("PeeklyQuickSave-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: dir) }
         var delivered: [Int] = [], failures: [String] = []
         for (index, format) in [CaptureExportFormat.png, .jpeg, .png].enumerated() {

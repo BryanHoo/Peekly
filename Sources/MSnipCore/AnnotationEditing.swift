@@ -402,6 +402,34 @@ public extension Annotation {
         return Annotation(payload: payload, style: style)
     }
 
+    /// 画笔与荧光笔接着画到 `point`，间隔不足 2 点时保持原样。不是笔迹时返回 nil，由调用方重建草稿。
+    func extendingStroke(from start: CGPoint, to point: CGPoint, shift: Bool) -> Annotation? {
+        var points: [CGPoint], out = self
+        let isPen: Bool
+        switch payload {
+        case .pen(let existing): (points, isPen) = (existing, true)
+        case .highlighter(let existing): (points, isPen) = (existing, false)
+        default: return nil
+        }
+        if shift, !isPen {
+            points = [start, Geometry.angleSnappedEnd(from: start, to: point)]
+        } else if let last = points.last, hypot(point.x - last.x, point.y - last.y) >= 2.0 {
+            points.append(point)
+        }
+        out.payload = isPen ? .pen(points: points) : .highlighter(points: points)
+        return out
+    }
+
+    /// 拖动整件标注。按住 Shift 只沿位移较大的方向移动，`limit` 内始终留有可抓回的部分。
+    func moved(from start: CGPoint, to point: CGPoint, shift: Bool, within limit: CGRect?) -> Annotation {
+        var dx = point.x - start.x, dy = point.y - start.y
+        if shift { if abs(dy) > abs(dx) { dx = 0 } else { dy = 0 } }
+        let delta = limit.map { clampedTranslationDelta(dx: dx, dy: dy, within: $0) } ?? CGPoint(x: dx, y: dy)
+        var out = self
+        out.translate(dx: delta.x, dy: delta.y)
+        return out
+    }
+
     /// 移除文字标注的引导线指针（双击指针端点时退回普通文字标注）
     func removingTextTail() -> Annotation? {
         guard case .text(let o, let c, let sz, let tail) = payload, tail != nil else { return nil }

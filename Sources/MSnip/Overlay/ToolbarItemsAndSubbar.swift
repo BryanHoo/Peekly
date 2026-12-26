@@ -293,8 +293,8 @@ final class ToolbarSubbarView: NSView, SurfaceRefreshable {
     var shapeStyle: ShapeStyle = .stroke { didSet { if oldValue != shapeStyle { refresh() } } }
     var isPinEditorMode: Bool = false { didSet { if oldValue != isPinEditorMode { refresh() } } }
 
-    static let minStroke: CGFloat = 1.0
-    static let maxStroke: CGFloat = 18.0
+    static let minStroke = AnnotationStyle.minSize
+    static let maxStroke = AnnotationStyle.maxSize
     static let subHeight: CGFloat = 32
 
     private enum SlotVisual {
@@ -443,7 +443,7 @@ final class ToolbarSubbarView: NSView, SurfaceRefreshable {
     override func scrollWheel(with event: NSEvent) {
         let delta: CGFloat = event.scrollingDeltaY > 0 ? 1.0 : (event.scrollingDeltaY < 0 ? -1.0 : 0)
         guard abs(delta) > 0.01 else { return }
-        let next = min(Self.maxStroke, max(Self.minStroke, (lineWidth + delta).rounded()))
+        let next = AnnotationStyle.clampedSize(lineWidth + delta)
         lineWidth = next
         onAction?(.selectStroke(next))
     }

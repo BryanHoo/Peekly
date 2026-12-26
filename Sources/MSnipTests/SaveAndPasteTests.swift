@@ -110,6 +110,26 @@ func testSaveAndPasteSafety() throws {
     check(!second.restore(ifUnchangedSince: written) && pb.string(forType: .string) == "新内容", "用户后复制的内容优先")
     check(first.writeTranslation("译文") == nil && pb.string(forType: .string) == "新内容", "准备期间的用户复制也应保留")
 
+    let source = NSPasteboard.PasteboardType("org.nspasteboard.source")
+    let hidden = NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType")
+    let beforeCopy = pb.changeCount
+    pb.clearContents()
+    pb.setString("选区", forType: .string)
+    check(TranslationPasteboard.readCopy(on: pb, after: beforeCopy, from: "app")?.text == "选区", "允许一次未标注来源的普通复制")
+    check(TranslationPasteboard.readCopy(on: pb, after: beforeCopy, from: "app", requireSource: true) == nil,
+          "松手前写入的无来源内容不能当作终端选区")
+    pb.setString("app", forType: source)
+    check(TranslationPasteboard.readCopy(on: pb, after: beforeCopy, from: "other") == nil, "不能认领其他应用的写入")
+    pb.setString("file:///test", forType: .fileURL)
+    let file = TranslationPasteboard.readCopy(on: pb, after: beforeCopy, from: "app")
+    check(file?.count == pb.changeCount && file?.text == nil, "文件路径不作为选区，但仍需归还剪贴板")
+    pb.setData(Data(), forType: hidden)
+    check(TranslationPasteboard.readCopy(on: pb, after: beforeCopy, from: "app") == nil
+          && TranslationPasteboard(pb, owned: false) == nil, "隐藏剪贴板不能取词或借用")
+    pb.clearContents()
+    pb.setString("更新的内容", forType: .string)
+    check(TranslationPasteboard.readCopy(on: pb, after: beforeCopy, from: "app") == nil, "多次写入时不能认领最后一次复制")
+
     let before = try InputReplacementSnapshot.makeFromRange(fullText: "abc", range: NSRange(location: 1, length: 0)).get()
     let selected = try InputReplacementSnapshot.makeFromRange(fullText: "abc", range: NSRange(location: 0, length: 3)).get()
     check(InputReplacementSnapshot.validateUnchanged(before: before, after: selected, afterSelectAll: true) == nil, "主动全选后允许替换")

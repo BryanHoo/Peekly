@@ -283,34 +283,16 @@ final class PinAnnotationCanvasView: NSView, NSTextFieldDelegate {
         let shift = event.modifierFlags.contains(.shift)
         switch state {
         case .drawing(let tool, let start):
-            if tool == .pen, var cur = draft, case .pen(var pts) = cur.payload {
-                if let last = pts.last, hypot(p.x - last.x, p.y - last.y) >= 2.0 {
-                    pts.append(p); cur.payload = .pen(points: pts); draft = cur
-                }
-            } else if tool == .highlighter, var cur = draft, case .highlighter(var pts) = cur.payload {
-                if shift {
-                    cur.payload = .highlighter(points: [start, Geometry.angleSnappedEnd(from: start, to: p)])
-                    draft = cur
-                } else if let last = pts.last, hypot(p.x - last.x, p.y - last.y) >= 2.0 {
-                    pts.append(p); cur.payload = .highlighter(points: pts); draft = cur
-                }
-            } else {
-                draft = buildDraft(tool: tool, from: start, to: p, shift: shift)
-            }
+            draft = draft?.extendingStroke(from: start, to: p, shift: shift)
+                ?? buildDraft(tool: tool, from: start, to: p, shift: shift)
         case .erasing(let lastPt, let erased):
             lastHoverPoint = p
             let hit = doc.eraseAlongSegment(from: lastPt, to: p, radius: style.eraserRadius)
             dragState = .erasing(lastPt: p, erased: erased || hit)
             needsDisplay = true
         case .moving(let index, let startPt, let initial, let moved):
-            let rawDx = p.x - startPt.x, rawDy = p.y - startPt.y
-            let z = max(0.05, zoomProvider())
-            guard moved || hypot(rawDx, rawDy) >= 2.5 / z else { return }
-            let lockedDx: CGFloat = (shift && abs(rawDy) > abs(rawDx)) ? 0 : rawDx
-            let lockedDy: CGFloat = (shift && abs(rawDx) >= abs(rawDy)) ? 0 : rawDy
-            let clamped = initial.clampedTranslationDelta(dx: lockedDx, dy: lockedDy, within: CGRect(origin: .zero, size: baseSize))
-            var next = initial
-            next.translate(dx: clamped.x, dy: clamped.y)
+            guard moved || hypot(p.x - startPt.x, p.y - startPt.y) >= 2.5 / max(0.05, zoomProvider()) else { return }
+            let next = initial.moved(from: startPt, to: p, shift: shift, within: CGRect(origin: .zero, size: baseSize))
             doc.updateWithoutHistory(at: index) { $0 = next }
             dragState = .moving(index: index, startPt: startPt, initial: initial, moved: true)
             needsDisplay = true
@@ -513,7 +495,7 @@ extension PinAnnotationCanvasView {
         }
         style = obj.style
         if case .text = obj.payload {
-            style.lineWidth = min(ToolbarSubbarView.maxStroke, max(ToolbarSubbarView.minStroke, ((obj.style.fontSize - 10.0) / 3.0).rounded()))
+            style.lineWidth = AnnotationStyle.clampedSize((obj.style.fontSize - 10.0) / 3.0)
         }
     }
 
@@ -528,21 +510,10 @@ extension PinAnnotationCanvasView {
     }
 
     func applyStrokeWidth(_ w: CGFloat) {
-        let clamped = min(ToolbarSubbarView.maxStroke, max(ToolbarSubbarView.minStroke, w.rounded()))
-        style.lineWidth = clamped
-        style.fontSize = min(64.0, max(12.0, round(10.0 + clamped * 3.0)))
-        style.mosaicBlockSize = min(36.0, max(5.0, round(4.0 + clamped * 1.8)))
+        style.setSize(w)
         if textField != nil { refreshLiveTextField(); onDocStateChanged?(); return }
         if let sel = selectedIndex {
-            doc.modifyWithHistory(at: sel) {
-                $0.style.lineWidth = style.lineWidth
-                $0.style.fontSize = style.fontSize
-                $0.style.mosaicBlockSize = style.mosaicBlockSize
-                if case .text(let origin, let content, _, let tail) = $0.payload {
-                    let sz = AnnotationRenderer.measureText(content, fontSize: $0.style.fontSize, capsule: $0.style.textCapsule)
-                    $0.payload = .text(origin: origin, content: content, measuredSize: sz, tail: tail)
-                }
-            }
+            doc.modifyWithHistory(at: sel) { $0.resize(like: style) }
             onDocStateChanged?()
             needsDisplay = true
         }

@@ -121,6 +121,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMe
         SmartClipboardProjectionManager.shared.isAdaptiveEnabled = config.terminalPasteAdaptEnabled
         ToastHUD.configuredDurationSeconds = config.toastDurationSeconds
         pinManager.defaultGlowStrength = config.pinGlowStrength
+        ExternalCopyGuard.install()
         setupMainMenu()
         setupStatusBar()
         setupCallbacks()

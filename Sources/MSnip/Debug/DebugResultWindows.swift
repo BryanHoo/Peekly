@@ -108,6 +108,30 @@ extension DebugSettingsSnapshot {
                 problems.append("Lost delayed selection")
             }
             if board.string(forType: .string) != "original" { problems.append("Focused copy lost clipboard") }
+            let interrupted = await SelectionTextGrabber.copyFromFocusedInput(board: board, sendKey: { _ in
+                board.clearContents()
+                board.setString("selection", forType: .string)
+                board.clearContents()
+                board.setString("user copy", forType: .string)
+            }) { nil }
+            guard case .failure(.clipboardUnavailable) = interrupted, board.string(forType: .string) == "user copy" else {
+                problems.append("Grabbed or overwrote a newer user copy")
+                return
+            }
+            // 模拟松手后已发出复制，但滚动取消了译标。应用先清空剪贴板，过一帧才写入图片。
+            guard let snapshot = TranslationPasteboard(board, owned: false), SelectionTextGrabber.reserve() else {
+                problems.append("Clipboard still reserved")
+                return
+            }
+            await Task { @MainActor in
+                withUnsafeCurrentTask { $0?.cancel() }
+                SelectionTextGrabber.watchLateCopy(snapshot, from: "test", seconds: 0.35)
+            }.value
+            board.clearContents()
+            try? await Task.sleep(nanoseconds: 35_000_000)
+            board.setData(Data([1]), forType: .png)
+            while SelectionTextGrabber.isBusy { try? await Task.sleep(nanoseconds: 15_000_000) }
+            if board.string(forType: .string) != "user copy" { problems.append("Cancelled selection lost clipboard") }
         }
         let deadline = Date().addingTimeInterval(6)
         while !done && Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }

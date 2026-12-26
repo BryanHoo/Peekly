@@ -529,8 +529,8 @@ func testTranslationConfigAndModels() {
           && SelectionGestureFilter.isValidBubbleSelection("划词翻译")
           && !SelectionGestureFilter.isValidBubbleSelection("   \n\t ")
           && !SelectionGestureFilter.isValidBubbleSelection("123456---")
-          && !SelectionGestureFilter.isValidBubbleSelection(String(repeating: "a", count: 4001)),
-          "有效划词文本须包含文字且长度在 1–4000 字符之间")
+          && !SelectionGestureFilter.isValidBubbleSelection(String(repeating: "a", count: 16_001)),
+          "有效划词文本须包含文字且长度在 1–16000 字符之间")
 
     let field = "A😀中文B"
     check(SelectionGestureFilter.selectedSubstring(in: field, range: NSRange(location: 1, length: 4)) == "😀中文",

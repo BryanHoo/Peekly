@@ -379,3 +379,42 @@ func testAnnotationEditingUpgrades() {
     let wrappedSz = AnnotationRenderer.measureText("这是一段足够长的自动换行测试文本内容", fontSize: 18, capsule: false, maxWidth: 96)
     check(wrappedSz.height > unwrappedSz.height * 1.6, "受 maxWidth 约束时 measureText 应返回折行后的多行高度: \(unwrappedSz) vs \(wrappedSz)")
 }
+
+func testSharedAnnotationInput() {
+    var sized = AnnotationStyle()
+    sized.setSize(40)
+    check(sized.lineWidth == 18 && sized.fontSize == 64 && sized.mosaicBlockSize == 36, "标注大小不能超过上限")
+    sized.setSize(0.2)
+    check(sized.lineWidth == 1 && sized.fontSize == 13 && sized.mosaicBlockSize == 6, "标注大小不能低于下限")
+    sized.setSize(4.4)
+    check(sized.lineWidth == 4 && sized.fontSize == 22 && sized.mosaicBlockSize == 11, "线宽、字号与颗粒应按同一数值换算")
+    var red = AnnotationStyle(); red.color = RGBAColor.presets[1]
+    var text = Annotation(payload: .text(origin: .zero, content: "ab", measuredSize: .zero, tail: nil), style: red)
+    text.resize(like: sized)
+    if case .text(_, _, let size, _) = text.payload {
+        check(size == AnnotationRenderer.measureText("ab", fontSize: 22, capsule: red.textCapsule) && text.style.color == red.color,
+              "调大小应重新测量文字并保留颜色")
+    }
+
+    let a = CGPoint(x: 10, y: 10)
+    func points(_ annotation: Annotation?) -> [CGPoint] {
+        switch annotation?.payload { case .pen(let p), .highlighter(let p): p; default: [] }
+    }
+    let pen = Annotation(payload: .pen(points: [a]), style: red), marker = Annotation(payload: .highlighter(points: [a, a]), style: red)
+    check(points(pen.extendingStroke(from: a, to: CGPoint(x: 11, y: 10), shift: false)) == [a], "移动不足 2 点时不加点")
+    check(points(pen.extendingStroke(from: a, to: CGPoint(x: 13, y: 14), shift: true)) == [a, CGPoint(x: 13, y: 14)], "画笔不受 Shift 影响")
+    check(points(marker.extendingStroke(from: a, to: CGPoint(x: 13, y: 10), shift: false)).count == 3, "荧光笔应接着画")
+    let snapped = points(marker.extendingStroke(from: a, to: CGPoint(x: 90, y: 12), shift: true))
+    check(snapped.count == 2 && abs(snapped[1].y - 10) < 0.001, "荧光笔按住 Shift 应拉直")
+    let box = Annotation(payload: .rect(CGRect(x: 20, y: 20, width: 40, height: 40)), style: red)
+    check(box.extendingStroke(from: a, to: a, shift: false) == nil, "形状不是笔迹，应重建草稿")
+
+    func origin(_ x: CGFloat, _ y: CGFloat, shift: Bool, within limit: CGRect? = nil) -> CGPoint {
+        guard case .rect(let r) = box.moved(from: a, to: CGPoint(x: 10 + x, y: 10 + y), shift: shift, within: limit).payload else { return .zero }
+        return r.origin
+    }
+    check(origin(9, 5, shift: false) == CGPoint(x: 29, y: 25), "不按 Shift 应自由移动")
+    check(origin(9, 5, shift: true) == CGPoint(x: 29, y: 20) && origin(5, 9, shift: true) == CGPoint(x: 20, y: 29)
+          && origin(5, 5, shift: true) == CGPoint(x: 25, y: 20), "按住 Shift 只沿较大的方向移动")
+    check(origin(900, 0, shift: false, within: CGRect(x: 0, y: 0, width: 200, height: 200)).x < 200, "拖出边界后仍须能抓回")
+}

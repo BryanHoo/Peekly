@@ -6,12 +6,6 @@ import MSnipCore
 
 /// 覆盖层极速单字母快捷键与鼠标右键取消路由（物理键码优先，中文输入法与大写锁定下同样零延迟生效）
 extension OverlayView {
-    /// 仅核对左右物理 Command 键位状态，避免第三方工具向 kCGHIDEventTap 注入带 .maskCommand 的按键时污染 flagsState(.hidSystemState)。
-    static func isHardwareCommandKeyDown() -> Bool {
-        CGEventSource.keyState(.hidSystemState, key: CGKeyCode(kVK_Command))
-            || CGEventSource.keyState(.hidSystemState, key: CGKeyCode(kVK_RightCommand))
-    }
-
     private var isEditingAnyInput: Bool { isEditingText || watermarkPanel.isEditingInput || cornerSlider.isEditingInput }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
@@ -33,10 +27,6 @@ extension OverlayView {
         let letter = ansiLetter(for: event.keyCode) ?? (event.charactersIgnoringModifiers?.lowercased() ?? "")
         switch letter {
         case "c":
-            if !shift, let pid = event.cgEvent?.getIntegerValueField(.eventSourceUnixProcessID),
-               pid > 0, pid != Int64(getpid()),
-               copyGuard.blocksExternalCopy(at: event.timestamp > 0 ? event.timestamp : ProcessInfo.processInfo.systemUptime,
-                                            hardwareCommand: hardwareCommandDown()) { return true }
             if !shift, activeTool == nil, let idx = selectedObjectIndex, doc.objects.indices.contains(idx) {
                 copiedAnnotation = doc.objects[idx]; pasteCascadeCount = 0; ToastHUD.show(message: L("已复制标注图形 · 按 ⌘V 粘贴（⌘D 直接克隆）"))
             } else { exportAndFinish(mode: shift ? .copyWithPath : .copy) }
@@ -547,23 +537,12 @@ extension OverlayView {
 
     /// 统一同步画笔粗细、文字字号、马赛克/毛玻璃颗粒大小与二级进度条读数
     func applyAnnotationSize(_ rawWidth: CGFloat) {
-        let w = min(ToolbarSubbarView.maxStroke, max(ToolbarSubbarView.minStroke, rawWidth.rounded()))
-        style.lineWidth = w
-        style.fontSize = min(64.0, max(12.0, round(10.0 + w * 3.0)))
-        style.mosaicBlockSize = min(36.0, max(5.0, round(4.0 + w * 1.8)))
-        toolbar.lineWidth = w
-        subbar.lineWidth = w
+        style.setSize(rawWidth)
+        toolbar.lineWidth = style.lineWidth
+        subbar.lineWidth = style.lineWidth
         applyTextFieldVisualStyle()
         if !isEditingText, let selIdx = selectedObjectIndex {
-            doc.modifyWithHistory(at: selIdx) {
-                $0.style.lineWidth = style.lineWidth
-                $0.style.fontSize = style.fontSize
-                $0.style.mosaicBlockSize = style.mosaicBlockSize
-                if case .text(let origin, let content, _, let tail) = $0.payload {
-                    let newSz = AnnotationRenderer.measureText(content, fontSize: $0.style.fontSize, capsule: $0.style.textCapsule)
-                    $0.payload = .text(origin: origin, content: content, measuredSize: newSz, tail: tail)
-                }
-            }
+            doc.modifyWithHistory(at: selIdx) { $0.resize(like: style) }
         }
         onStyleChanged?(colorIndex, style.lineWidth)
         needsDisplay = true

@@ -651,17 +651,3 @@ public struct OverlayDoubleClickCopyGuard: Sendable {
         return false
     }
 }
-
-/// 外部划词工具可能在拖动松手后发送复制。真实按住 Command 时保留按键映射工具的转发。
-package struct OverlayDragCopyGuard {
-    private var dragged = false
-    private var ended: TimeInterval?
-    package init() {}
-    package mutating func begin() { dragged = false; ended = nil }
-    package mutating func drag() { dragged = true }
-    package mutating func end(at time: TimeInterval) { ended = dragged ? time : nil }
-    package func blocksExternalCopy(at time: TimeInterval, hardwareCommand: Bool) -> Bool {
-        guard let ended, !hardwareCommand else { return false }
-        return (0..<0.25).contains(time - ended)
-    }
-}

@@ -600,7 +600,7 @@ public enum SelectionGestureFilter {
         if clickCount == 2 || clickCount == 3 {
             return durationSeconds >= 0 && durationSeconds <= 1.2
         }
-        return dragDistance >= 6.0 && durationSeconds >= 0.03 && durationSeconds <= 8.0
+        return dragDistance >= 6.0 && durationSeconds >= 0.03 && durationSeconds <= 20.0
     }
 
     /// AX 的普通文本选区以 UTF-16 计数，过期、越界或落在代理对中间的范围都应忽略。
@@ -613,10 +613,10 @@ public enum SelectionGestureFilter {
         return value.substring(with: range)
     }
 
-    /// 过滤不值得弹出译标的选区（纯空白、纯数字/符号、超过 4000 字的大段文本）
+    /// 过滤不值得弹出译标的选区（纯空白、纯数字/符号、超过 16000 字的大段文本）
     public static func isValidBubbleSelection(_ raw: String?) -> Bool {
         guard let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines),
-              !trimmed.isEmpty, trimmed.count <= 4000 else { return false }
+              !trimmed.isEmpty, trimmed.count <= 16_000 else { return false }
         for sc in trimmed.unicodeScalars {
             if CharacterSet.letters.contains(sc) { return true }
         }

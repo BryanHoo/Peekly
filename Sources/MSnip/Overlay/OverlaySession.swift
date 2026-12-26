@@ -445,14 +445,6 @@ final class OverlayAutoSnapState {
 
 /// 覆盖整个物理屏幕的无边框置顶窗口（禁用系统窗口弹出缩放动画与焦点抢占，实现 0ms 无抖动静默冻结）
 final class OverlayWindow: InputMethodAwarePanel {
-    private weak var overlay: OverlayView?
-
-    // 在窗口分发事件前记录拖动，连工具栏子控件与中途取消的标注也能覆盖。
-    override func sendEvent(_ event: NSEvent) {
-        overlay?.noteLeftMouseEvent(event)
-        super.sendEvent(event)
-    }
-
     init(screen: NSScreen, contentView: OverlayView, activateForMenu: Bool = false) {
         super.init(
             contentRect: screen.frame,
@@ -489,7 +481,6 @@ final class OverlayWindow: InputMethodAwarePanel {
         contentView.wantsLayer = true
         contentView.layer?.isOpaque = false
         host.addSubview(contentView)
-        overlay = contentView
         self.contentView = host
     }
 

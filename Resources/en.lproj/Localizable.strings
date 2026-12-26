@@ -255,7 +255,7 @@
 "备份与迁移配置" = "Back up settings";
 "导入配置" = "Import";
 "导出配置" = "Export";
-"复制系统版本、芯片架构、屏幕拓扑、权限状态、近期崩溃报告与最近运行日志到剪贴板，便于反馈问题（不含密钥、截图或识别内容；日志只存于本机 ~/Library/Logs/Peekly）" = "Copies the macOS version, chip, display layout, permission status, recent crash reports and recent log lines for bug reports (no keys, screenshots or recognized text; the log stays in ~/Library/Logs/Peekly)";
+"复制系统版本、芯片架构、屏幕拓扑、权限状态、近期崩溃报告与最近运行日志到剪贴板，便于反馈问题（不含密钥、截图或识别内容；日志只存于本机 ~/Library/Application Support/Peekly/Logs）" = "Copies the macOS version, chip, display layout, permission status, recent crash reports and recent log lines for bug reports (no keys, screenshots or recognized text; the log stays in ~/Library/Application Support/Peekly/Logs)";
 "诊断信息与日志" = "Diagnostics & logs";
 "复制诊断信息" = "Copy Diagnostics";
 "✓ 已复制诊断信息（含最近日志）到剪贴板" = "✓ Copied diagnostics (with recent log) to the clipboard";
@@ -339,7 +339,7 @@
 "划词快捷键 · %@ ›" = "Selection · %@ ›";
 "在任意应用中选中文字后按此快捷键直接划词翻译，未选中则打开输入翻译小窗（点击前往「快捷键」修改）" = "Select text in any app and press this shortcut to translate, or press with no selection to open the quick input window (click to change)";
 "选中文字后显示悬浮译标" = "Show floating button on text selection";
-"在其他应用中鼠标拖选或双击文字后，光标附近浮出轻巧译标，点击即翻；优先零剪贴板读取，终端与 Electron 自动无损兼容，右键译标可快速关闭（需「辅助功能」权限）" = "Show a compact translate button near the cursor after dragging or double-clicking text; uses zero-clipboard Accessibility first with lossless fallback for terminals and Electron (right-click to disable)";
+"拖选或双击文字后，点击译标翻译，右键可关闭。需授予「辅助功能」权限。读不到选区时，可能会临时借用剪贴板。" = "Drag or double-click to select text, then click the button to translate. Right-click to disable it. Peekly needs Accessibility access and may temporarily use the clipboard if it can’t read the selection.";
 "自动划词取词与悬浮译标需要「辅助功能」权限" = "Selection capture and the floating button need Accessibility access";
 "划词时自动合并断行" = "Auto-unwrap hard line breaks";
 "从 PDF、论文或终端划词取词时，自动将多行硬换行合并成连贯段落后再翻译（小窗内可随时点「合并断行」还原）" = "Join hard line breaks from PDFs, papers, or terminals before translating (toggle Unwrap in the popup to revert)";

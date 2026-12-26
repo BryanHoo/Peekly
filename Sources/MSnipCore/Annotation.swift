@@ -170,6 +170,17 @@ public struct AnnotationStyle: Equatable, Codable, Sendable {
     public var eraserRadius: CGFloat { max(6.0, 4.0 + lineWidth * 1.8) }
 
     public static let strokePresets: [CGFloat] = [2.0, 4.0, 7.0]
+    public static let minSize: CGFloat = 1.0
+    public static let maxSize: CGFloat = 18.0
+
+    public static func clampedSize(_ raw: CGFloat) -> CGFloat { min(maxSize, max(minSize, raw.rounded())) }
+
+    /// 工具栏上的一个数值同时决定线宽、字号与打码颗粒，截图、贴图与内嵌编辑共用。
+    public mutating func setSize(_ raw: CGFloat) {
+        lineWidth = Self.clampedSize(raw)
+        fontSize = min(64.0, max(12.0, round(10.0 + lineWidth * 3.0)))
+        mosaicBlockSize = min(36.0, max(5.0, round(4.0 + lineWidth * 1.8)))
+    }
 }
 
 /// 标注几何载荷
@@ -197,6 +208,16 @@ public struct Annotation: Equatable, Identifiable, Sendable {
         self.id = id
         self.payload = payload
         self.style = style
+    }
+
+    /// 只采用 `other` 的大小，颜色等样式不变。文字按新字号重新测量。
+    public mutating func resize(like other: AnnotationStyle) {
+        style.lineWidth = other.lineWidth
+        style.fontSize = other.fontSize
+        style.mosaicBlockSize = other.mosaicBlockSize
+        guard case .text(let origin, let content, _, let tail) = payload else { return }
+        let size = AnnotationRenderer.measureText(content, fontSize: style.fontSize, capsule: style.textCapsule)
+        payload = .text(origin: origin, content: content, measuredSize: size, tail: tail)
     }
 
     /// 包含线宽或箭头余量的外接包围盒（供选中框与脏区刷新使用）

@@ -3,17 +3,6 @@ import Foundation
 import MSnipCore
 
 func testV031Features() {
-    var guardCopy = OverlayDragCopyGuard()
-    guardCopy.begin()
-    guardCopy.drag()
-    guardCopy.end(at: 1)
-    check(guardCopy.blocksExternalCopy(at: 1.2, hardwareCommand: false), "松手后拦截外部划词工具复制")
-    check(!guardCopy.blocksExternalCopy(at: 1.2, hardwareCommand: true)
-          && !guardCopy.blocksExternalCopy(at: 1.25, hardwareCommand: false), "真实按键和超过窗口的复制应放行")
-    guardCopy.begin()
-    guardCopy.end(at: 1.21)
-    check(!guardCopy.blocksExternalCopy(at: 1.22, hardwareCommand: false), "点击不能触发拖选保护")
-
     // 1) SensitiveTextDetector：精确匹配 API Key / JWT / 邮箱 / 手机号 / 18 位身份证 / IPv4 / 银行卡，忽略环回地址
     let apiHits = SensitiveTextDetector.detect(in: "export OPENAI_API_KEY=sk-proj-AbCdEf1234567890XyZ")
     check(apiHits.count == 1 && apiHits[0].kind == .apiKey && apiHits[0].matchedText.hasPrefix("sk-proj-"), "应精准定位 sk-proj API Key 子串")

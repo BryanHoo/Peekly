@@ -229,8 +229,6 @@ final class OverlayView: NSView, NSTextFieldDelegate {
         }
     }
     var dragOp: DragOperation?
-    var copyGuard = OverlayDragCopyGuard()
-    var hardwareCommandDown: () -> Bool = OverlayView.isHardwareCommandKeyDown
     var doubleClickCopyGuard = OverlayDoubleClickCopyGuard()
     var spacePressed = false
 
@@ -263,11 +261,8 @@ final class OverlayView: NSView, NSTextFieldDelegate {
 
         self.colorIndex = initialColorIndex
         self.style.color = RGBAColor.presets[min(max(0, initialColorIndex), RGBAColor.presets.count - 1)]
-        let initW = min(ToolbarSubbarView.maxStroke, max(ToolbarSubbarView.minStroke, initialLineWidth.rounded()))
-        self.style.lineWidth = initW
-        self.style.fontSize = min(64.0, max(12.0, round(10.0 + initW * 3.0)))
-        self.style.mosaicBlockSize = min(36.0, max(5.0, round(4.0 + initW * 1.8)))
-        setupFloatingControls(initialColorIndex: initialColorIndex, initialLineWidth: initW, pinHint: pinHint)
+        self.style.setSize(initialLineWidth)
+        setupFloatingControls(initialColorIndex: initialColorIndex, initialLineWidth: style.lineWidth, pinHint: pinHint)
     }
 
     @available(*, unavailable) required convenience init?(coder: NSCoder) { fatalError() }
@@ -629,8 +624,7 @@ extension OverlayView {
         let obj = doc.objects[idx]
         style = obj.style
         if case .text = obj.payload {
-            let inferredW = min(ToolbarSubbarView.maxStroke, max(ToolbarSubbarView.minStroke, ((obj.style.fontSize - 10.0) / 3.0).rounded()))
-            style.lineWidth = inferredW
+            style.lineWidth = AnnotationStyle.clampedSize((obj.style.fontSize - 10.0) / 3.0)
         }
         if let presetIdx = RGBAColor.presets.firstIndex(of: obj.style.color) {
             customPickedColor = nil

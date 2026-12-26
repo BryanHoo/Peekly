@@ -305,7 +305,7 @@ final class PinWindow: NSPanel {
         guard abs(delta) > 0.01 else { return }
         if let canvas = editorCanvas {
             let d: CGFloat = delta > 0 ? 1.0 : -1.0
-            let nextW = min(ToolbarSubbarView.maxStroke, max(ToolbarSubbarView.minStroke, (canvas.style.lineWidth + d).rounded()))
+            let nextW = AnnotationStyle.clampedSize(canvas.style.lineWidth + d)
             canvas.applyStrokeWidth(nextW)
             toolbarPanel?.barView.lineWidth = nextW; toolbarPanel?.subbarView.lineWidth = nextW
             return
