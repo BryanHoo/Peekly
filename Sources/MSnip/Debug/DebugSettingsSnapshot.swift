@@ -48,6 +48,7 @@ enum DebugSettingsSnapshot {
         weak var trimMP4Probe: RecordingTrimWindowController?
         weak var trimCropProbe: RecordingTrimWindowController?
         weak var trimGIFProbe: RecordingTrimWindowController?
+        weak var quickAccessProbe: ToastPanel?
         var formFailures: [String] = []
         var accessibilityFailures: [String] = []
         autoreleasepool {
@@ -148,7 +149,9 @@ enum DebugSettingsSnapshot {
         formFailures += auditQuickSaveDelivery()
         formFailures += auditRecordingCleanup()
         formFailures += ToastHUD.auditProgressPresentation()
+        formFailures += autoreleasepool { QuickAccessOverlayController.auditDismissal { quickAccessProbe = $0 } }
         formFailures += auditFocusedCopy()
+        formFailures += auditFrozenImage()
         formFailures += auditOverlayInput()
         renderCustomBars(to: outDir, suffix: suffix)
         autoreleasepool {
@@ -165,6 +168,7 @@ enum DebugSettingsSnapshot {
                       ("CollageStudioController", collageProbe != nil), ("OCRResultController", ocrProbe != nil),
                       ("LatexResultController", latexProbe != nil), ("HistoryPreviewController", previewProbe != nil),
                       ("TextTranslateWindowController", textTranslateProbe != nil),
+                      ("QuickAccessPanel", quickAccessProbe != nil),
                       ("RecordingTrimWindowController(MP4)", trimMP4Probe != nil),
                       ("RecordingTrimWindowController(Crop)", trimCropProbe != nil),
                       ("RecordingTrimWindowController(GIF)", trimGIFProbe != nil)].filter(\.1).map(\.0)
@@ -264,10 +268,7 @@ enum DebugSettingsSnapshot {
               pins.restoreLastPin() == nil, pins.count == 2 else { return ["Closed pin restore order"] }
         pins.closeAll()
 
-        let overlay = OverlayView(snapshot: ScreenSnapshot(screen: screen, displayID: 0, cgImage: image),
-                                  regionDetector: RegionDetector(windows: [], chrome: .empty, primaryScreenHeight: screen.frame.height),
-                                  initialColorIndex: 0, initialLineWidth: 2, colorCopyFormat: .hex,
-                                  showShortcutTips: false, lastHistorySelection: nil, pinHint: "")
+        let overlay = sampleOverlay(on: screen, image: image)
         var copies = 0
         overlay.onFinishCopy = { _, _, _ in copies += 1 }
         overlay.dragOp = .creatingSelection(anchor: CGPoint(x: 10, y: 10))
@@ -701,9 +702,9 @@ enum DebugSettingsSnapshot {
         view.subviews + view.subviews.flatMap { allSubviews(of: $0) }
     }
 
-    private static func sampleImage(width: Int, height: Int) -> CGImage? {
+    static func sampleImage(width: Int, height: Int, space: CGColorSpace = CGColorSpaceCreateDeviceRGB()) -> CGImage? {
         guard let ctx = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
-                                  space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+                                  space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
         ctx.setFillColor(CGColor(red: 0.35, green: 0.55, blue: 0.85, alpha: 1))
         ctx.fill(CGRect(x: 0, y: 0, width: width, height: height))
         return ctx.makeImage()

@@ -4,6 +4,19 @@ import Foundation
 import MSnipCore
 import QuartzCore
 
+extension NSPanel {
+    /// 屏幕休眠会暂停动画。先释放内容，再以零时长结束位置和透明度动画，避免 AppKit 继续持有空面板。
+    func discardAnimatedPanel() {
+        orderOut(nil)
+        contentView = nil
+        NSAnimationContext.runAnimationGroup { ctx in
+            ctx.duration = 0
+            animator().alphaValue = 0
+            animator().setFrame(frame, display: false)
+        }
+    }
+}
+
 /// 高优先级非激活悬浮通知面板（四周预留真实投影边距，首击直达不吞事件）
 final class ToastPanel: NSPanel {
     let interactive: Bool
@@ -37,6 +50,19 @@ final class ToastPanel: NSPanel {
 
     override var canBecomeKey: Bool { interactive }
     override var canBecomeMain: Bool { false }
+
+    /// 锁屏时动画完成回调可能推迟到解锁。按淡出时长安排关闭，沿用倒计时的取消机制处理悬停、拖动和替换。
+    func fadeOut(to endFrame: NSRect, then dismiss: @escaping @MainActor () -> Void) -> DispatchWorkItem {
+        let duration = 0.20
+        NSAnimationContext.runAnimationGroup { ctx in
+            ctx.duration = duration
+            animator().alphaValue = 0
+            animator().setFrame(endFrame, display: true)
+        }
+        let work = DispatchWorkItem { MainActor.assumeIsolated { dismiss() } }
+        DispatchQueue.main.asyncAfter(deadline: .now() + duration, execute: work)
+        return work
+    }
 }
 
 /// 陶瓷白立体悬浮通知卡片 HUD：
@@ -130,6 +156,21 @@ enum ToastHUD {
         showProgress(message: "Download", progress: 0.75)
         pending.dismiss()
         if !isShowingProgress { failures.append("An old pending toast dismissed newer progress") }
+        // 离屏推进倒计时。淡出中再次悬停后，旧任务不能打断新一轮展示。
+        show(message: "Saved", actionTitle: "Open", onAction: {})
+        guard let toast = activePanel, let view = activeCard else { return failures + ["Missing timed toast"] }
+        startCountdown(duration: 1, for: toast, view: view)
+        dismissWorkItem?.perform()
+        let oldFade = dismissWorkItem
+        handleHoverChanged(true, holdSeconds: 1)
+        handleHoverChanged(false, holdSeconds: 1)
+        oldFade?.perform()
+        if activePanel !== toast { failures.append("Stale fade dismissed the resumed toast") }
+        dismissWorkItem?.perform()
+        dismissWorkItem?.perform()
+        if activePanel != nil || toast.contentView != nil {
+            failures.append("Timed toast retained its panel or content")
+        }
         return failures
     }
 
@@ -315,7 +356,8 @@ enum ToastHUD {
         scheduledPending?.isDismissed = true; scheduledPending = nil
         dismissWorkItem?.cancel(); dismissWorkItem = nil
         isHovering = false
-        activePanel?.orderOut(nil); activePanel = nil; activeCard = nil
+        activePanel?.discardAnimatedPanel()
+        activePanel = nil; activeCard = nil
     }
 
     private static func handleHoverChanged(_ hovering: Bool, holdSeconds: TimeInterval) {
@@ -335,18 +377,10 @@ enum ToastHUD {
         dismissWorkItem?.cancel(); dismissWorkItem = nil
         guard !isHovering else { view.resetProgressBarFull(); return }
         if view.hasAction { view.startProgressAnimation(duration: duration) }
-        let work = DispatchWorkItem {
+        let work = DispatchWorkItem { [weak panel] in
             MainActor.assumeIsolated {
-                guard let current = activePanel, current === panel, !isHovering else { return }
-                NSAnimationContext.runAnimationGroup { ctx in
-                    ctx.duration = 0.20
-                    current.animator().alphaValue = 0.0
-                    current.animator().setFrame(activeTargetFrame.offsetBy(dx: 0, dy: -10), display: true)
-                } completionHandler: {
-                    MainActor.assumeIsolated {
-                        if activePanel === panel, !isHovering { panel.orderOut(nil); activePanel = nil; activeCard = nil }
-                    }
-                }
+                guard let panel, activePanel === panel, !isHovering else { return }
+                dismissWorkItem = panel.fadeOut(to: activeTargetFrame.offsetBy(dx: 0, dy: -10)) { dismissImmediate() }
             }
         }
         dismissWorkItem = work

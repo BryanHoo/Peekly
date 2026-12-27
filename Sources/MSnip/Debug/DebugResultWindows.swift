@@ -5,6 +5,33 @@ import MSnipCore
 
 @MainActor
 extension DebugSettingsSnapshot {
+    static func sampleOverlay(on screen: NSScreen, image: CGImage) -> OverlayView {
+        OverlayView(snapshot: ScreenSnapshot(screen: screen, displayID: 0, cgImage: image),
+                    regionDetector: RegionDetector(windows: [], chrome: .empty, primaryScreenHeight: screen.frame.height),
+                    initialColorIndex: 0, initialLineWidth: 2, colorCopyFormat: .hex,
+                    showShortcutTips: false, lastHistorySelection: nil, pinHint: "")
+    }
+
+    /// 用等屏宽的短图模拟两种缩放比例，无需读取屏幕或分配整屏像素。
+    static func auditFrozenImage() -> [String] {
+        guard let screen = NSScreen.main else { return ["Missing display for overlay audit"] }
+        var failures: [String] = []
+        for name in [CGColorSpace.sRGB, CGColorSpace.displayP3] {
+            for scale: CGFloat in [1, 2] {
+                guard let space = CGColorSpace(name: name),
+                      let image = sampleImage(width: Int(screen.frame.width * scale), height: 128, space: space)
+                else { return ["Missing \(name) overlay sample"] }
+                let window = OverlayWindow(screen: screen, contentView: sampleOverlay(on: screen, image: image))
+                let layer = window.contentView?.layer
+                if window.colorSpace?.cgColorSpace.map({ CFEqual($0, space) }) != true ||
+                    layer?.contents as AnyObject? !== image || layer?.contentsScale != scale {
+                    failures.append("Overlay changed frozen image, color space or scale (\(name), \(scale)x)")
+                }
+            }
+        }
+        return failures
+    }
+
     /// 文字能装下并不代表能点到。逐行检查同级控件的真实边界，并在窗口坐标中命中按钮中心。
     static func checkRow(_ controls: [NSView?], _ name: String) -> [String] {
         var failures: [String] = []

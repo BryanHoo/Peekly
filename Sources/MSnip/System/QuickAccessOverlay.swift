@@ -75,8 +75,7 @@ final class QuickAccessOverlayController {
     func dismissImmediate() {
         dismissWork?.cancel(); dismissWork = nil
         isHovering = false; isDragging = false
-        activePanel?.orderOut(nil)
-        activePanel?.contentView = nil
+        activePanel?.discardAnimatedPanel()
         activePanel = nil; activeCard = nil; activePayload = nil
     }
 
@@ -151,25 +150,48 @@ final class QuickAccessOverlayController {
         dismissWork?.cancel(); dismissWork = nil
         guard !isHovering, !isDragging else { card.resetProgressFull(); return }
         card.startProgressAnimation(duration: seconds)
-        let work = DispatchWorkItem { [weak self] in
+        let work = DispatchWorkItem { [weak self, weak panel] in
             MainActor.assumeIsolated {
-                guard let self, let current = self.activePanel, current === panel,
+                guard let self, let panel, self.activePanel === panel,
                       !self.isHovering, !self.isDragging else { return }
-                NSAnimationContext.runAnimationGroup({ ctx in
-                    ctx.duration = 0.20
-                    current.animator().alphaValue = 0.0
-                    current.animator().setFrame(self.activeTargetFrame.offsetBy(dx: 16, dy: 0), display: true)
-                }, completionHandler: { [weak self] in
-                    MainActor.assumeIsolated {
-                        guard let self, self.activePanel === panel, !self.isHovering, !self.isDragging else { return }
-                        self.dismissImmediate()
-                    }
-                })
+                let end = self.activeTargetFrame.offsetBy(dx: 16, dy: 0)
+                self.dismissWork = panel.fadeOut(to: end) { [weak self] in self?.dismissImmediate() }
             }
         }
         dismissWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: work)
     }
+
+    #if DEBUG
+    /// 拖动时鼠标会离开卡片，直到拖动结束才可以重新倒计时。
+    static func auditDismissal(track: (ToastPanel) -> Void) -> [String] {
+        let overlay = QuickAccessOverlayController()
+        let card = QuickAccessCardView(thumbnail: nil, badgeText: "", isMediaFile: false, hasSavedURL: false)
+        let panel = ToastPanel(frame: card.bounds, interactive: true)
+        track(panel)
+        panel.contentView = card
+        overlay.activePanel = panel
+        overlay.activeCard = card
+        overlay.activeTargetFrame = panel.frame
+        overlay.syncCountdownForInteraction()
+        overlay.dismissWork?.perform()
+        let oldFade = overlay.dismissWork
+        overlay.handleHoverChanged(true)
+        overlay.handleDraggingChanged(true)
+        overlay.handleHoverChanged(false)
+        oldFade?.perform()
+        guard overlay.activePanel === panel, overlay.dismissWork == nil else {
+            return ["Quick access dismissed or restarted countdown while dragging"]
+        }
+        overlay.handleDraggingChanged(false)
+        overlay.dismissWork?.perform()
+        overlay.dismissWork?.perform()
+        guard overlay.activePanel == nil, panel.contentView == nil else {
+            return ["Quick access retained its panel or content"]
+        }
+        return []
+    }
+    #endif
 
     private func resolveScreenshotCGImage(entryID: UUID?, fallbackScale: CGFloat, savedURL: URL?) -> (CGImage, CGFloat)? {
         if let id = entryID, let resolved = onResolveHistoryCGImage?(id) { return resolved }

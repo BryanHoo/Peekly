@@ -468,10 +468,15 @@ final class OverlayWindow: InputMethodAwarePanel {
         self.acceptsMouseMovedEvents = true
         AppAppearanceCoordinator.bindFloatingPanelAppearance(self)
 
-        // 静态 GPU 底图层托管冻结整屏 CGImage（WindowServer 合成器零拷贝直出，彻底免除 120Hz CPU 裁图重绘）
+        // 窗口沿用冻结底图的 RGB 色域，避免合成时临时转换整屏像素。无法用于输出时保留系统默认值。
+        let image = contentView.snapshot.cgImage
+        if let space = image.colorSpace, space.model == .rgb, space.supportsOutput,
+           let windowSpace = NSColorSpace(cgColorSpace: space) {
+            self.colorSpace = windowSpace
+        }
         let host = NSView(frame: NSRect(origin: .zero, size: screen.frame.size))
         host.wantsLayer = true
-        host.layer?.contents = contentView.snapshot.cgImage
+        host.layer?.contents = image
         host.layer?.contentsGravity = .resize
         host.layer?.magnificationFilter = .nearest
         host.layer?.contentsScale = max(1.0, contentView.snapshot.scaleFactor)
