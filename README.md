@@ -33,7 +33,7 @@ Zero third-party dependencies · 0% idle CPU · Local-first privacy · Free for 
 
 On an Apple silicon Mac running macOS 14 or later, download the ZIP, unzip it, and drag **Peekly.app** into Applications. [Download the latest release](https://github.com/BryanHoo/Peekly/releases/latest) · [Changelog](CHANGELOG.md)
 
-Peekly 0.4.0 improves selection translation and uses a new data folder. Existing settings and API keys need to be reconfigured. [Release notes](docs/releases/v0.4.0.md)
+Peekly 0.4.1 preserves screenshot colors and fixes panel cleanup after sleep. [Release notes](docs/releases/v0.4.1.md)
 
 To build from source, install Xcode Command Line Tools (`xcode-select --install`), then run the following commands.
 
