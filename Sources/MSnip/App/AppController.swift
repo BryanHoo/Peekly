@@ -166,7 +166,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMe
                         if self.settingsSlot.loaded?.isRecordingHotKey != true {
                             self.hotKeyManager.apply(config: self.config)
                         }
-                        self.selectionBubbleController.syncEnabled(self.config.selectionBubbleEnabled)
+                        self.syncSelectionBubble()
                         self.rebuildMenu()
                         self.settingsSlot.loaded?.refreshPermissionsRows()
                         self.settingsSlot.loaded?.refreshOCRAndLatexUI()

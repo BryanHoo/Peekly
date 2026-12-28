@@ -258,8 +258,9 @@ When switching from an older ad-hoc build to the Developer ID-signed release, gr
 
 1. Enable Peekly in **System Settings › Privacy & Security › Accessibility**, then turn on **Show floating button on text selection** in **Settings › OCR & Translate**.
 2. Drag across text or double-click a word, then release.
-3. Peekly reads selections through Accessibility first. If the app doesn't expose a selection, Peekly may temporarily use the clipboard when it detects a text cursor or terminal. It can also use text the terminal automatically copied. Password fields are skipped.
-4. If the button doesn't appear, keep the text selected and press `⌥X`. For images or scanned pages, use `⌥D`.
+3. By default, Peekly reads selections through Accessibility or uses text your terminal automatically copied for this selection. It skips password fields.
+4. If the button doesn’t appear, keep the text selected and press `⌥X` or choose **Translate Text / Selection** from the menu bar. When Peekly gets text from the app’s Copy command and restores the clipboard, **Enhanced selection…** appears at the bottom left of the translation window.
+5. Choose **Allow temporary copies if selection is unavailable** for that app only. Clipboard managers may save these copies. Choose **Read selection only** in the same menu to revoke access. For images or scanned pages, use `⌥D`.
 
 </details>
 

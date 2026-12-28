@@ -12,7 +12,7 @@ public enum AnnotationRenderer {
 
     /// 测量文本在给定字号与样式（纯字/胶囊底色块）下的排版尺寸（供命中框与布局缓存）
     public static func measureText(_ text: String, fontSize: CGFloat, capsule: Bool = false, maxWidth: CGFloat = 2000) -> CGSize {
-        let attrs = textAttributes(color: RGBAColor(255, 255, 255), fontSize: fontSize)
+        let attrs: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: fontSize, weight: .semibold)]
         let padX: CGFloat = capsule ? max(9.0, round(fontSize * 0.52)) : 2.0
         let padY: CGFloat = capsule ? max(5.0, round(fontSize * 0.28)) : 1.0
         let innerMaxW = max(20.0, maxWidth - padX * 2)
@@ -263,17 +263,8 @@ public enum AnnotationRenderer {
         NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: true)
         defer { NSGraphicsContext.current = prev }
 
-        let attrs = textAttributes(color: style.color, fontSize: style.fontSize)
-        (text as NSString).draw(at: origin, withAttributes: attrs)
-    }
-
-    private static func textAttributes(color: RGBAColor, fontSize: CGFloat) -> [NSAttributedString.Key: Any] {
-        let nsColor = NSColor(
-            srgbRed: CGFloat(color.r) / 255.0,
-            green: CGFloat(color.g) / 255.0,
-            blue: CGFloat(color.b) / 255.0,
-            alpha: CGFloat(color.a) / 255.0
-        )
+        let color = style.color
+        let font = NSFont.systemFont(ofSize: style.fontSize, weight: .semibold)
         let luma = 0.299 * Double(color.r) + 0.587 * Double(color.g) + 0.114 * Double(color.b)
         let outline = luma < 72.0
             ? NSColor.white.withAlphaComponent(0.78)
@@ -282,13 +273,10 @@ public enum AnnotationRenderer {
         shadow.shadowColor = NSColor.black.withAlphaComponent(0.45)
         shadow.shadowOffset = NSSize(width: 0, height: -1)
         shadow.shadowBlurRadius = 2.2
-        return [
-            .font: NSFont.systemFont(ofSize: fontSize, weight: .semibold),
-            .foregroundColor: nsColor,
-            .strokeColor: outline,
-            .strokeWidth: -2.0,
-            .shadow: shadow
-        ]
+        // AppKit 同时填充和描边会把相交笔画的内部轮廓也画出来。最后填字，覆盖内部接缝。
+        let string = text as NSString
+        string.draw(at: origin, withAttributes: [.font: font, .strokeColor: outline, .strokeWidth: 2.0, .shadow: shadow])
+        string.draw(at: origin, withAttributes: [.font: font, .foregroundColor: NSColor(cgColor: color.cgColor) ?? .white])
     }
 }
 

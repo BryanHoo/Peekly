@@ -24,7 +24,7 @@ enum MSnipGlassRole {
 /// 统一苹果磨砂亚克力 / 液态玻璃原生背板组件：
 /// - `.classic`：彻底隐藏并释放模糊子视图，零额外 GPU/内存开销；
 /// - `.frosted`（哑光喷砂亚克力）：`NSVisualEffectView` + 柔和丝绒雾面 + 1px 物理像素细颗粒喷砂，零折光、高可读，macOS 14–27 全版本一致；
-/// - `.liquidGlass`（原生液态玻璃）：macOS 26+ 启用无裁切 `NSGlassEffectView(.regular)`（遵循苹果官方工具栏/面板规范，完整保留曲面高光折射环与色彩穿透，同时在密集文字与暗色截图遮罩下自动融化底字、保持高可读；浅色纯无色光学折射、深色微烟熏保白字清晰；macOS 27+ 交互浮条启用 `effectIsInteractive`），macOS 14–15 自动优雅回退为无颗粒高通透镜面玻璃。
+/// - `.liquidGlass`：macOS 26+ 使用原生玻璃与深浅底色，macOS 27+ 交互浮条启用 `effectIsInteractive`，旧系统回退为无颗粒镜面玻璃。
 @MainActor
 final class MSnipGlassBackdropView: NSView, SurfaceRefreshable {
     private static let windowBackdropID = NSUserInterfaceItemIdentifier("MSnip.WindowGlassBackdrop")
@@ -234,6 +234,7 @@ final class MSnipGlassBackdropView: NSView, SurfaceRefreshable {
         if #available(macOS 26.0, *) {
             let gv = NSGlassEffectView(frame: bounds)
             gv.autoresizingMask = [.width, .height]
+            gv.wantsLayer = true
             configureNativeGlass(gv, dark: dark)
             insertAtBottom(gv)
             nativeGlassHost = gv
@@ -246,7 +247,10 @@ final class MSnipGlassBackdropView: NSView, SurfaceRefreshable {
         // 同时避免 `.clear` 在密集文字或暗色截图遮罩上透出底字导致图标与面板看不清
         gv.style = .regular
         gv.cornerRadius = (role == .window && cornerRadius <= 0) ? 16.0 : cornerRadius
-        gv.tintColor = Self.liquidGlassTint(for: role, dark: dark)
+        // 系统着色无法稳定提亮暗背景。在玻璃自身的圆角图层上衬底，保留边缘折光和深浅模式的文字对比度。
+        gv.layer?.cornerRadius = gv.cornerRadius
+        let light: UInt32 = role == .window ? 0xF4F7FCA8 : 0xF5F7FCC4
+        gv.layer?.backgroundColor = MSnipUITheme.rgba(dark ? 0x0A0D14A8 : light).cgColor
         // 兼容 macOS 26 SDK 编译（CI 环境）与 macOS 27+ 运行时动态光学交互
         if #available(macOS 27.0, *), gv.responds(to: Selector(("setEffectIsInteractive:"))) {
             gv.setValue(isInteractiveGlass, forKey: "effectIsInteractive")
@@ -307,17 +311,6 @@ final class MSnipGlassBackdropView: NSView, SurfaceRefreshable {
         case .floatingReadable, .floatingPanel, .overlayBar:
             if style == .classic { return .popover }
             return dark ? .hudWindow : .popover
-        }
-    }
-
-    /// 浅色保持 `nil` 纯无色光学玻璃（彻底释放原生折射与晶透度）；深色叠加轻度黑烟润色，确保浮在纯白网页上时白色图标/文字依然锐利清晰
-    private static func liquidGlassTint(for role: MSnipGlassRole, dark: Bool) -> NSColor? {
-        guard dark else { return nil }
-        switch role {
-        case .window, .floatingReadable:
-            return MSnipUITheme.rgba(0x0A0D143D)
-        case .floatingPanel, .overlayBar:
-            return MSnipUITheme.rgba(0x0A0D1447)
         }
     }
 

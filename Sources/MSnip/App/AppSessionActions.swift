@@ -46,6 +46,7 @@ extension AppController {
         c.onFontSizeChanged = { [weak self] sz in self?.textTranslateFontSize = sz }
         c.showDictionaryProvider = { [weak self] in self?.config.textTranslateShowDictionary ?? true }
         c.windowPlacementProvider = { [weak self] in self?.config.textTranslatePlacement ?? .followCursor }
+        c.canEnableSelection = { [weak self] in self?.config.selectionBubbleEnabled == true && AXIsProcessTrusted() }
         c.textTranslateHotKeyProvider = { [weak self] in
             guard let self, self.config.hotKeysEnabled else { return nil }
             return self.config.activeCombo(for: .textTranslate)?.displayString
@@ -62,6 +63,11 @@ extension AppController {
             self?.permissionGuide.show(opening: .accessibility)
         }
         return c
+    }
+
+    func syncSelectionBubble() {
+        selectionBubbleController.syncEnabled(config.selectionBubbleEnabled)
+        textTranslateSlot.loaded?.refreshSelectionAvailability()
     }
 
     func setupSelectionBubble() {
@@ -87,7 +93,7 @@ extension AppController {
             guard let self else { return }
             self.config.selectionBubbleEnabled = false
             self.config.save()
-            self.selectionBubbleController.syncEnabled(false)
+            self.syncSelectionBubble()
             self.settingsSlot.loaded?.refreshOCRAndLatexUI()
             let keyHint = self.config.hotKeysEnabled ? self.config.activeCombo(for: .textTranslate)?.displayString : nil
             let msg = keyHint.map { L("已关闭悬浮译标 · 仍可按 %@ 划词翻译", $0) } ?? L("已关闭悬浮译标")
@@ -95,7 +101,7 @@ extension AppController {
                 self?.translationSettings.show(tab: .ocrAndLatex)
             }
         }
-        selectionBubbleController.syncEnabled(config.selectionBubbleEnabled)
+        syncSelectionBubble()
     }
 
     func makePermissionGuide() -> PermissionGuideController {
@@ -103,7 +109,7 @@ extension AppController {
         g.onPermissionChanged = { [weak self] in
             guard let self else { return }
             self.hotKeyManager.apply(config: self.config)
-            self.selectionBubbleController.syncEnabled(self.config.selectionBubbleEnabled)
+            self.syncSelectionBubble()
             self.rebuildMenu()
             self.settingsSlot.loaded?.refreshPermissionsRows()
             self.settingsSlot.loaded?.refreshOCRAndLatexUI()
@@ -144,7 +150,7 @@ extension AppController {
                 self.shelfController.refreshIfVisible()
             }
             self.collageSlot.loaded?.options = self.config.collageOptions
-            self.selectionBubbleController.syncEnabled(self.config.selectionBubbleEnabled)
+            self.syncSelectionBubble()
             self.hotKeyManager.apply(config: self.config)
             self.rebuildMenu()
             self.settingsSlot.loaded?.refreshTextTranslateHotKeyBadge()
@@ -429,6 +435,7 @@ extension AppController {
                 initialText: grab.text,
                 sourceApp: grab.sourceApp,
                 needsAccessibilityHint: grab.needsAccessibilityHint,
+                restoredMenuText: grab.restoredMenuText,
                 anchorPoint: anchorPoint
             )
             if grab.copyBlocked {

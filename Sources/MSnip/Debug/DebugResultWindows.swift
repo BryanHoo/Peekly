@@ -95,6 +95,103 @@ extension DebugSettingsSnapshot {
         return failures
     }
 
+    /// 没有控件命中接口时，用从前到后排列的窗口信息复现自绘聊天区，测试不读取真实桌面。
+    static func auditSelectionWindow() -> [String] {
+        let frame = CGRect(x: -900, y: 35, width: 820, height: 620)
+        let point = CGPoint(x: -415, y: 270)
+        func row(_ id: UInt32, _ pid: pid_t, _ rect: CGRect, layer: Int = 0) -> [String: Any] {
+            [kCGWindowNumber as String: id, kCGWindowOwnerPID as String: pid,
+             kCGWindowBounds as String: rect.dictionaryRepresentation,
+             kCGWindowLayer as String: layer, kCGWindowAlpha as String: 1.0]
+        }
+        let chat = row(10, 42, frame)
+        let overlay = CGRect(x: -490, y: 180, width: 180, height: 140)
+        func target(_ windows: [[String: Any]], at p: CGPoint = point, status: AXError = .notImplemented,
+                    secure: Bool = false) -> CGWindowID? {
+            SelectionAXReader.menuWindowID(at: p, pid: 42, frame: frame, status: status, secure: secure, windows: windows)
+        }
+        guard target([chat]) == 10, target([row(11, 43, .zero), chat]) == 10,
+              target([chat], status: .cannotComplete) == nil, target([chat], status: .noValue) == nil,
+              target([chat], status: .success) == nil, target([chat], secure: true) == nil,
+              target([row(0, 42, frame)]) == nil, target([row(11, 42, frame, layer: 3)]) == nil,
+              target([chat], at: .zero) == nil, target([]) == nil,
+              target([row(11, 43, frame), chat]) == nil,
+              target([row(11, 42, overlay, layer: 3), chat]) == nil,
+              target([row(11, 42, frame.offsetBy(dx: 12, dy: 0))]) == nil,
+              target([row(11, 42, frame), chat]) == nil else {
+            return ["Menu copy requires one unobscured, focused window"]
+        }
+        return []
+    }
+
+    /// 在独立偏好域和剪贴板中走一遍主动取词、授权与撤销，不给实际应用授权。
+    static func auditSelectionRule(to dir: URL, suffix: String) -> [String] {
+        let suite = UUID().uuidString
+        let board = NSPasteboard.withUniqueName()
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { board.releaseGlobally(); defaults.removePersistentDomain(forName: suite) }
+        guard let rule = SelectionAppRule("com.example.reader", defaults: defaults), !rule.enabled,
+              SelectionAppRule("com.apple.Passwords", defaults: defaults) == nil,
+              SelectionAppRule(nil, defaults: defaults) == nil else { return ["Invalid default selection rule"] }
+        board.clearContents()
+        board.setString("original", forType: .string)
+        func copy(menu: Bool, extraType: NSPasteboard.PasteboardType? = nil) -> Bool {
+            guard let snapshot = TranslationPasteboard(board, owned: false) else { return false }
+            board.clearContents()
+            board.setString("selected", forType: .string)
+            if let extraType { board.setData(Data([1]), forType: extraType) }
+            return SelectionTextGrabber.finishCopy(snapshot, from: "com.example.reader", menuPressed: menu).restoredMenuText
+        }
+        guard !copy(menu: false), !copy(menu: true, extraType: .pdf), !copy(menu: true, extraType: .png),
+              !copy(menu: true, extraType: .init("public.tab-separated-values-text")), copy(menu: true),
+              board.string(forType: .string) == "original" else { return ["Unexpected menu copy eligibility or restore"] }
+
+        let owner = TextTranslateWindowController()
+        owner.debugPrepareParallelForAudit()
+        guard let panel = owner.window, let root = panel.contentView, let button = owner.selectionRuleButton else {
+            return ["Missing selection action"]
+        }
+        defer { owner.windowWillClose(Notification(name: NSWindow.willCloseNotification)) }
+        panel.setContentSize(panel.minSize)
+        var available = true
+        owner.canEnableSelection = { available }
+        func configure(_ restored: Bool) {
+            owner.configureSelectionRule(rule, name: "Reader", restoredMenuText: restored)
+            owner.relayoutContent()
+        }
+        func choices() -> [NSAccessibilityElement]? {
+            guard button.accessibilityPerformPress(), let view = MSnipOptionPopover.shared.debugContentView,
+                  let table = view.subviews.compactMap({ ($0 as? NSScrollView)?.documentView as? OptionPopoverTableView }).first,
+                  let rows = table.accessibilityChildren() as? [NSAccessibilityElement], rows.count == 2 else { return nil }
+            return rows
+        }
+        configure(false)
+        guard button.isHidden else { return ["Offered menu copy without a verified result"] }
+        configure(true)
+        guard let options = choices(), !rule.enabled, let menu = MSnipOptionPopover.shared.debugContentView else {
+            return ["Opening selection choices changed consent"]
+        }
+        // 离屏弹窗没有宿主窗口，显式沿用翻译小窗的外观，让动态文字与背景在同一模式下解析。
+        menu.appearance = panel.appearance
+        menu.effectiveAppearance.performAsCurrentDrawingAppearance {
+            writePNG(menu, named: "\(suffix)-selection-rule", to: dir, background: MSnipUITheme.cardSolid)
+        }
+        guard options[1].accessibilityPerformPress(), button.isToggledOn,
+              SelectionAppRule("com.example.Reader", defaults: defaults)?.enabled == true,
+              SelectionAppRule("com.example.other", defaults: defaults)?.enabled == false else {
+            return ["Selection consent must be specific to the source app"]
+        }
+        configure(false)
+        let failures = checkRow([button, owner.pasteBackBtn, owner.copyBtn], "Selection footer")
+        writePNG(root, named: "\(suffix)-selection-enabled", to: dir, background: ResultTheme.canvasBg)
+        guard choices()?[0].accessibilityPerformPress() == true, !rule.enabled, !button.isToggledOn,
+              let stale = choices() else { return ["Cannot revoke selection consent"] }
+        available = false
+        owner.refreshSelectionAvailability()
+        _ = stale[1].accessibilityPerformPress()
+        return button.isHidden && !rule.enabled ? failures : ["Disabled selection accepted a stale action"]
+    }
+
     /// 用隔离剪贴板和模拟编辑器验证按键、选区与恢复，不向前台应用发送按键。
     static func auditFocusedCopy() -> [String] {
         var problems: [String] = [], done = false

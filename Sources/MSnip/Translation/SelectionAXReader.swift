@@ -1,4 +1,6 @@
+import AppKit
 import ApplicationServices
+import Carbon
 import Foundation
 import MSnipCore
 
@@ -18,6 +20,9 @@ enum SelectionAXReader {
         var frame: CGRect?
         var element: Identity?
         var trimTrailingLineSpaces = false
+        var permitsMenuCopy = false
+        /// 仅用于明确不支持按位置查询控件的自绘窗口。手势期间不允许切换核验方式或窗口编号。
+        var menuWindowID: CGWindowID?
 
         func sameWindow(as other: Probe) -> Bool {
             if let window, let previous = other.window, window != previous { return false }
@@ -31,11 +36,16 @@ enum SelectionAXReader {
     }
 
     enum MenuItemProbe {
-        case enabled(AXUIElement), disabled, unavailable
+        case enabled(AXUIElement, verified: Bool), disabled, unavailable
 
         var item: AXUIElement? {
-            if case .enabled(let item) = self { return item }
+            if case .enabled(let item, _) = self { return item }
             return nil
+        }
+
+        var verified: Bool {
+            if case .enabled(_, true) = self { return true }
+            return false
         }
 
         var availability: SelectionGestureFilter.MenuCommandAvailability {
@@ -63,10 +73,37 @@ enum SelectionAXReader {
         return focus
     }
 
-    private static func element(in app: AXUIElement, at point: CGPoint) -> AXUIElement? {
-        var hit: AXUIElement?
-        guard AXUIElementCopyElementAtPosition(app, Float(point.x), Float(point.y), &hit) == .success else { return nil }
-        return hit
+    /// 仅在应用未实现命中查询时才向 WindowServer 取窗口列表。超时、空命中和其他错误均不放宽。
+    static func menuWindowID(at point: CGPoint, pid: pid_t, frame: CGRect, status: AXError, secure: Bool,
+                             windows: @autoclosure () -> [[String: Any]]?) -> CGWindowID? {
+        guard status == .notImplemented, !secure, frame.contains(point), let windows = windows() else { return nil }
+        var found: CGWindowID?
+        // 列表按从前到后排列。遮挡层即使属于同一进程，也不能跳过去点后面的窗口。
+        for row in windows {
+            if (row[kCGWindowAlpha as String] as? Double) == 0 { continue }
+            guard let data = row[kCGWindowBounds as String] as? NSDictionary,
+                  let rect = CGRect(dictionaryRepresentation: data) else { return nil }
+            guard rect.contains(point) else { continue }
+            let owner = row[kCGWindowOwnerPID as String] as? pid_t
+            let layer = row[kCGWindowLayer as String] as? Int
+            let matches = owner == pid && !SelectionGestureFilter.didWindowGeometryChange(before: frame, after: rect)
+            if found != nil {
+                // 同一应用有两个重合的窗口，无法靠边界确定哪个是焦点窗口。
+                if matches { return nil }
+                continue
+            }
+            // 程序坞有一个覆盖整个显示器的透明层。只跳过该层，实际的程序坞或第三方浮窗仍挡住落点。
+            if layer == Int(kCGDockWindowLevel), let owner,
+               NSRunningApplication(processIdentifier: owner)?.bundleIdentifier == "com.apple.dock" {
+                var display: CGDirectDisplayID = 0, count: UInt32 = 0
+                if CGGetDisplaysWithPoint(point, 1, &display, &count) == .success, count == 1,
+                   CGDisplayBounds(display) == rect { continue }
+            }
+            guard matches, layer == 0,
+                  let id = row[kCGWindowNumber as String] as? CGWindowID, id != kCGNullWindowID else { return nil }
+            found = id
+        }
+        return found
     }
 
     private static func attributes(_ keys: CFArray, of element: AXUIElement) -> [AnyObject]? {
@@ -77,21 +114,45 @@ enum SelectionAXReader {
     }
 
     static func read(pid: pid_t, at point: CGPoint? = nil, preflight: Bool = false,
-                     trimTrailingLineSpaces: Bool = false) async -> Probe {
+                     trimTrailingLineSpaces: Bool = false, checkMenuWindow: Bool = false) async -> Probe {
+        inspect(pid: pid, at: point, preflight: preflight, trimTrailingLineSpaces: trimTrailingLineSpaces,
+                checkMenuWindow: checkMenuWindow, verifiedHit: nil)
+    }
+
+    private static func inspect(pid: pid_t, at point: CGPoint?, preflight: Bool, trimTrailingLineSpaces: Bool,
+                                checkMenuWindow: Bool, verifiedHit: AXUIElement?) -> Probe {
         let blocked = Probe(selection: .blocked)
         guard pid > 0, AXIsProcessTrusted(), !Task.isCancelled else { return blocked }
         let app = application(pid)
         var probe = Probe()
         probe.trimTrailingLineSpaces = trimTrailingLineSpaces
-        if point != nil, let window = focusedWindow(of: app) {
+        let window = point == nil ? nil : focusedWindow(of: app)
+        if let window {
             probe.window = Identity(window)
             probe.frame = windowFrame(window)
         }
         guard !Task.isCancelled else { return blocked }
         // Chromium 收到应用级 AXRole 查询才按需建立网页 AX 树。只读角色即可，无需强开屏幕阅读器模式。
         _ = attribute(kAXRoleAttribute, of: app)
-        let hit = point.flatMap { element(in: app, at: $0) }
+        var hit: AXUIElement?
+        if let point {
+            let status = AXUIElementCopyElementAtPosition(app, Float(point.x), Float(point.y), &hit)
+            if status != .success { hit = nil }
+            // 微信等自绘窗口提供标准菜单和焦点窗口，但没有实现 AX 命中查询。
+            if checkMenuWindow, hit == nil, let frame = probe.frame {
+                probe.menuWindowID = menuWindowID(
+                    at: point, pid: pid, frame: frame, status: status, secure: IsSecureEventInputEnabled(),
+                    windows: CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements],
+                                                        kCGNullWindowID) as? [[String: Any]]
+                )
+                // 系统若仍能提供命中控件，照常沿它的父链检查密码框、表格和保护标记。
+                if probe.menuWindowID != nil { hit = verifiedHit }
+            }
+        }
         let focused = focusedElement(in: app, pid: pid)
+        // 有些自绘正文没有焦点元素，但仍有可辨认的窗口和标准菜单。
+        probe.permitsMenuCopy = point == nil ? (focused != nil || focusedWindow(of: app) != nil)
+                                             : (probe.window != nil && (hit != nil || probe.menuWindowID != nil))
 
         // 命中的字块、承载选区的文档、焦点输入框可能是不同节点。先检查两条父链的密码保护，再取任何文字。
         // GPU/Metal 终端（如 Ghostty）对 hit 节点的批量查询可能超时或不支持，此时应跳出当前链继续检查 focused，而非直接放弃。
@@ -99,14 +160,22 @@ enum SelectionAXReader {
                                   "AXContainsProtectedContent"] as CFArray
         var candidates: [(element: AXUIElement, role: String)] = []
         var hitChrome = false
-        for (isHitLeaf, leaf) in [(true, hit), (false, focused)] {
+        let fallbackWindow = probe.menuWindowID == nil ? nil : window
+        for (isHitLeaf, leaf) in [(true, hit), (false, focused ?? fallbackWindow)] {
             var current = leaf
             for _ in 0..<12 {
                 guard !Task.isCancelled else { return blocked }
                 guard let node = current, !candidates.contains(where: { CFEqual($0.element, node) }) else { break }
                 AXUIElementSetMessagingTimeout(node, timeout)
-                guard let attrs = attributes(ancestryAttributes, of: node) else { break }
+                guard let attrs = attributes(ancestryAttributes, of: node) else {
+                    probe.permitsMenuCopy = false
+                    break
+                }
                 let role = attrs[0] as? String ?? ""
+                // 可以继续取原生选文，但不能把框选单元格或拖动同一进程的浮窗当成复制文字。
+                if role.isEmpty || role == kAXCellRole || (role == kAXWindowRole && Identity(node) != probe.window) {
+                    probe.permitsMenuCopy = false
+                }
                 if role == kAXSecureTextFieldSubrole || attrs[1] as? String == kAXSecureTextFieldSubrole
                     || (attrs[3] as? NSNumber)?.boolValue == true { return blocked }
                 let chrome = (isHitLeaf && candidates.isEmpty && SelectionGestureFilter.isIgnoredChromeRole(role))
@@ -137,7 +206,7 @@ enum SelectionAXReader {
             }
             // 网页、终端等常有空的子节点。只认正在操作的输入框确实报告了空选区。
             if case .empty = reading, let focused, CFEqual(node.element, focused),
-               let hit, CFEqual(node.element, hit) { probe.selection = .empty }
+               hit.map({ CFEqual(node.element, $0) }) ?? (probe.menuWindowID != nil) { probe.selection = .empty }
         }
         return hitChrome ? blocked : probe
     }
@@ -167,31 +236,35 @@ enum SelectionAXReader {
                 && EditorTerminalFocusDetector.detectFocusedTarget(pid: pid) == .terminal)
     }
 
-    /// 非激活浮层不会改变 frontmostApplication。复制前还要从系统检查实际命中和焦点的归属。
-    static func recheckBeforeCopy(pid: pid_t, at point: CGPoint, probe: Probe) async -> SelectionReading {
+    /// 非激活浮层不会改变 frontmostApplication。接受终端写入或点菜单前复核命中和焦点的归属。
+    static func recheckBeforeCopy(pid: pid_t, at point: CGPoint, probe: Probe, forMenu: Bool = false) async -> SelectionReading {
         guard !Task.isCancelled, AXIsProcessTrusted() else { return .blocked }
+        if forMenu && IsSecureEventInputEnabled() { return .blocked }
         let system = AXUIElementCreateSystemWide()
         AXUIElementSetMessagingTimeout(system, timeout)
         var hit: AXUIElement?
-        AXUIElementCopyElementAtPosition(system, Float(point.x), Float(point.y), &hit)
+        let hitStatus = AXUIElementCopyElementAtPosition(system, Float(point.x), Float(point.y), &hit)
         let focus = asElement(attribute(kAXFocusedUIElementAttribute, of: system))
-        guard hit != nil || focus != nil else { return .blocked }
+        let windowOnly = forMenu && probe.menuWindowID != nil
+        guard hit != nil || (!forMenu && focus != nil)
+            || (windowOnly && (hitStatus == .notImplemented || hitStatus == .noValue)) else { return .blocked }
         for case let element? in [hit, focus] {
             var owner: pid_t = 0
             guard AXUIElementGetPid(element, &owner) == .success, owner == pid else { return .blocked }
+            // 同一进程的非激活浮窗也可能盖在正文上。菜单命令只作用于焦点窗口。
+            if forMenu {
+                AXUIElementSetMessagingTimeout(element, timeout)
+                let window = asElement(attribute(kAXWindowAttribute, of: element))
+                    ?? (attribute(kAXRoleAttribute, of: element) as? String == kAXWindowRole ? element : nil)
+                if let window, Identity(window) != probe.window { return .blocked }
+            }
         }
-        // 菜单枚举与等待修饰键松开期间可能切换了同一应用的窗口或焦点。
-        let current = await read(pid: pid, at: point, trimTrailingLineSpaces: probe.trimTrailingLineSpaces)
+        // 等待期间可能切换了同一应用的窗口或焦点。
+        let current = inspect(pid: pid, at: point, preflight: false, trimTrailingLineSpaces: probe.trimTrailingLineSpaces,
+                              checkMenuWindow: windowOnly, verifiedHit: hit)
         guard current.sameWindow(as: probe), probe.window == nil || current.window != nil else { return .blocked }
+        if forMenu && (!current.permitsMenuCopy || current.menuWindowID != probe.menuWindowID) { return .blocked }
         return current.selection
-    }
-
-    /// 鼠标位置下元素的 AX 角色（判断目标是不是本机的文字元素；远程桌面、虚拟机画面在本机只是像素，没有文字元素）
-    static func elementRole(pid: pid_t, at point: CGPoint) -> String? {
-        guard pid > 0, AXIsProcessTrusted() else { return nil }
-        guard let element = element(in: application(pid), at: point) else { return nil }
-        AXUIElementSetMessagingTimeout(element, timeout)
-        return attribute(kAXRoleAttribute, of: element) as? String
     }
 
     /// 键盘焦点所在元素的 AX 角色（快捷键取词与回填时按焦点判断，而不是鼠标位置）
@@ -232,10 +305,11 @@ enum SelectionAXReader {
                 guard let attrs = attributes(menuItemShortcutAttributes, of: item) else { continue }
                 guard let cmdChar = attrs[0] as? String, cmdChar.uppercased() == commandKey.uppercased() else { continue }
                 // 0 (kAXMenuItemModifierNone) 表示只按 ⌘；排除 ⇧⌘ / ⌥⌘ / ⌃⌘ 组合（如「粘贴并匹配样式」）与不带 ⌘ 的项
-                let mods = (attrs[1] as? NSNumber)?.uint32Value ?? 0
-                guard mods == 0 else { continue }
-                let enabled = (attrs[2] as? NSNumber)?.boolValue ?? true
-                return enabled ? .enabled(item) : .disabled
+                let mods = (attrs[1] as? NSNumber)?.uint32Value
+                guard mods == nil || mods == 0 else { continue }
+                let enabled = (attrs[2] as? NSNumber)?.boolValue
+                // 主动操作仍兼容属性不全的菜单。自动划词只接受明确启用且仅含 ⌘ 的菜单项。
+                return enabled == false ? .disabled : .enabled(item, verified: mods == 0 && enabled == true)
             }
         }
         return .unavailable

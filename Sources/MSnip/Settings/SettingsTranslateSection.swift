@@ -78,7 +78,7 @@ extension TranslationSettingsWindow {
 
         ocrLatex.selectionBubbleSwitch = addSwitchRow(
             L("选中文字后显示悬浮译标"), row: 5, isOn: true,
-            tip: L("拖选或双击文字后，点击译标翻译，右键可关闭。需授予「辅助功能」权限。读不到选区时，可能会临时借用剪贴板。"),
+            tip: L("需授予「辅助功能」权限。未出现译标时，请选中文字并从菜单栏打开「划词 / 文本翻译」。通过拷贝菜单取得文字后，可在小窗为该应用开启增强划词。"),
             in: trCard
         ) { [weak self] on in
             self?.onAppConfigMutated? { $0.selectionBubbleEnabled = on }

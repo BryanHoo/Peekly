@@ -1,4 +1,5 @@
 import AppKit
+import UniformTypeIdentifiers
 
 /// 取词与回填共用的剪贴板快照。应用自己持有的延迟截图由投影管理器恢复，不在此处兑现大图。
 package struct TranslationPasteboard {
@@ -40,15 +41,23 @@ package struct TranslationPasteboard {
     /// 只认领目标应用的单次写入。图片、文件等不能拿来翻译，但由我们触发的复制仍需恢复原内容。
     /// 读取延迟提供的文本期间可能又有写入，因此返回前还要复核版本。
     package static func readCopy(on board: NSPasteboard, after before: Int, from bundleID: String?,
-                                 requireSource: Bool = false) -> (count: Int, text: String?)? {
+                                 terminalReleaseCount: Int? = nil) -> (count: Int, text: String?)? {
         let count = before &+ 1
         guard board.changeCount == count, let types = board.types, !types.isEmpty,
               !types.contains(concealed), !types.contains(transient), !types.contains(generated) else { return nil }
-        if requireSource || types.contains(source) {
+        let items = board.pasteboardItems
+        // 只检查单项自身的类型，避免把系统额外列出的 NSStringPboardType 当成非纯文本。
+        // 终端的「选中即复制」没有标明来源时，还须确认松手前剪贴板未变。
+        if let terminalReleaseCount {
+            guard let items, items.count == 1, terminalReleaseCount == before || types.contains(source),
+                  items[0].types.allSatisfy({ $0 == .string || $0 == source || UTType($0.rawValue)?.conforms(to: .plainText) == true })
+            else { return nil }
+        }
+        if types.contains(source) {
             guard let bundleID, board.string(forType: source) == bundleID else { return nil }
         }
         let plain = types.contains(.string) && !types.contains(.fileURL) && !types.contains(.png) && !types.contains(.tiff)
-        let text = plain && board.pasteboardItems?.count == 1 ? board.string(forType: .string) : nil
+        let text = plain && items?.count == 1 ? board.string(forType: .string) : nil
         return board.changeCount == count ? (count, text) : nil
     }
 
@@ -74,11 +83,12 @@ package struct TranslationPasteboard {
     package func restore(ifUnchangedSince count: Int) -> Bool {
         guard board.changeCount == count else { return false }
         if !owned {
-            board.clearContents()
+            let cleared = board.clearContents()
             if !items.isEmpty && !board.writeObjects(items) {
                 MSnipLog.error(.translation, "Cannot restore pasteboard")
                 return false
             }
+            return board.changeCount == cleared
         }
         return true
     }

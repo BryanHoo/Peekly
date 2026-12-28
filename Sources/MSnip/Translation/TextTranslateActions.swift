@@ -708,16 +708,17 @@ extension TextTranslateWindowController {
         copyFeedbackWork?.cancel()
         hintLabel.stringValue = text
         hintLabel.textColor = MSnipUITheme.success
-        relayoutContent(autoAdjustHeight: false)
         let work = DispatchWorkItem { [weak self] in
-            Task { @MainActor [weak self] in
+            MainActor.assumeIsolated {
                 guard let self else { return }
+                self.copyFeedbackWork = nil
                 self.hintLabel.stringValue = L("↩ 翻译 · ⇧↩ 换行")
                 self.hintLabel.textColor = ResultTheme.inkMuted
                 self.relayoutContent(autoAdjustHeight: false)
             }
         }
         copyFeedbackWork = work
+        relayoutContent(autoAdjustHeight: false)
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.4, execute: work)
     }
 

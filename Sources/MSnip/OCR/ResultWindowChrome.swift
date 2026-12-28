@@ -191,14 +191,16 @@ enum ResultWindowChrome {
         }
     }
 
-    /// 常规层级的窗口跟着 App 前后台切换层级；返回的观察者在关窗时移除
+    /// 结果窗跟随应用切换层级，划词浮窗自行决定是否关闭。关窗时移除观察者。
     @MainActor
-    static func observeAppActivation(of window: NSWindow, kind: ResultWindowKind) -> [NSObjectProtocol] {
+    static func observeAppActivation(of window: NSWindow, kind: ResultWindowKind? = nil,
+                                     onChange: (@MainActor (Bool) -> Void)? = nil) -> [NSObjectProtocol] {
         [NSApplication.didBecomeActiveNotification, NSApplication.didResignActiveNotification].map { name in
             NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak window] _ in
                 MainActor.assumeIsolated {
                     guard let window, window.isVisible else { return }
-                    applyWindowLevel(to: window, alwaysOnTop: kind.isAlwaysOnTop)
+                    if let kind { applyWindowLevel(to: window, alwaysOnTop: kind.isAlwaysOnTop) }
+                    onChange?(name == NSApplication.didBecomeActiveNotification)
                 }
             }
         }

@@ -1,3 +1,4 @@
+import AppKit
 import CoreGraphics
 import Foundation
 import MSnipCore
@@ -45,6 +46,33 @@ func testWindowCapsuleAndRecordingHUD() {
     darkBgCtx.fill(CGRect(x: 0, y: 0, width: 320, height: 160))
     let darkBg = darkBgCtx.makeImage()!
     let bgSampler = PixelSampler(cgImage: darkBg)
+
+    // 普通标注中的交叠笔画也要和编辑时的实心字一致，描边不能穿过笔画内部。
+    let text = "嘎A"
+    let origin = CGPoint(x: 8, y: 2)
+    let size = AnnotationRenderer.measureText(text, fontSize: 56)
+    let note = Annotation(payload: .text(origin: origin, content: text, measuredSize: size),
+                          style: AnnotationStyle(color: RGBAColor(255, 255, 255), fontSize: 56))
+    let exported = AnnotationRenderer.bakeExportImage(sampler: bgSampler, selection: CGRect(x: 0, y: 0, width: 160, height: 80),
+                                                     imageScale: 2, annotations: [note])!
+    let raster = PixelSampler(cgImage: exported)
+    darkBgCtx.translateBy(x: 0, y: 160)
+    darkBgCtx.scaleBy(x: 2, y: -2)
+    NSGraphicsContext.saveGraphicsState()
+    NSGraphicsContext.current = NSGraphicsContext(cgContext: darkBgCtx, flipped: true)
+    (text as NSString).draw(at: origin, withAttributes: [
+        .font: NSFont.systemFont(ofSize: 56, weight: .semibold), .foregroundColor: NSColor.white
+    ])
+    NSGraphicsContext.restoreGraphicsState()
+    let editor = PixelSampler(cgImage: darkBgCtx.makeImage()!)
+    var ink = 0, gaps = 0
+    for y in 0..<160 {
+        for x in 0..<320 where editor.sampleRGB(px: x, py: y).0 >= 253 {
+            ink += 1
+            if raster.sampleRGB(px: x, py: y).0 < 230 { gaps += 1 }
+        }
+    }
+    check(ink > 1000 && gaps * 100 < ink, "标注前景应完整覆盖笔画交点，缺失像素 \(gaps)/\(ink)")
 
     let capStyle = AnnotationStyle(color: RGBAColor(255, 59, 48), lineWidth: 3, fontSize: 18, textCapsule: true)
     let capNote = Annotation(

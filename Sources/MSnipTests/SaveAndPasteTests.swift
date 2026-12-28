@@ -116,10 +116,17 @@ func testSaveAndPasteSafety() throws {
     pb.clearContents()
     pb.setString("选区", forType: .string)
     check(TranslationPasteboard.readCopy(on: pb, after: beforeCopy, from: "app")?.text == "选区", "允许一次未标注来源的普通复制")
-    check(TranslationPasteboard.readCopy(on: pb, after: beforeCopy, from: "app", requireSource: true) == nil,
+    check(TranslationPasteboard.readCopy(on: pb, after: beforeCopy, from: "app", terminalReleaseCount: beforeCopy)?.text == "选区",
+          "允许终端在松手后写入未标明来源的纯文本")
+    check(TranslationPasteboard.readCopy(on: pb, after: beforeCopy, from: "app", terminalReleaseCount: pb.changeCount) == nil,
           "松手前写入的无来源内容不能当作终端选区")
     pb.setString("app", forType: source)
     check(TranslationPasteboard.readCopy(on: pb, after: beforeCopy, from: "other") == nil, "不能认领其他应用的写入")
+    check(TranslationPasteboard.readCopy(on: pb, after: beforeCopy, from: "app", terminalReleaseCount: pb.changeCount)?.text == "选区",
+          "终端标明来源的纯文本可用于划词")
+    pb.setData(Data(), forType: .rtf)
+    check(TranslationPasteboard.readCopy(on: pb, after: beforeCopy, from: "app", terminalReleaseCount: beforeCopy) == nil,
+          "含富文本的复制不能当作终端自动复制")
     pb.setString("file:///test", forType: .fileURL)
     let file = TranslationPasteboard.readCopy(on: pb, after: beforeCopy, from: "app")
     check(file?.count == pb.changeCount && file?.text == nil, "文件路径不作为选区，但仍需归还剪贴板")

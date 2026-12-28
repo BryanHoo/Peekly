@@ -13,6 +13,7 @@ final class TextTranslateWindowController: NSObject, NSWindowDelegate, NSTextVie
     var showDictionaryProvider: (() -> Bool)?
     var windowPlacementProvider: (() -> TextTranslateWindowPlacement)?
     var textTranslateHotKeyProvider: (() -> String?)?
+    var canEnableSelection: (() -> Bool)?
     var historyItemsProvider: (() -> [TextTranslationHistoryItem])?
     var onRecordHistory: ((TextTranslationHistoryItem) -> Void)?
     var onClearHistory: (() -> Void)?
@@ -64,6 +65,8 @@ final class TextTranslateWindowController: NSObject, NSWindowDelegate, NSTextVie
 
     // 底栏
     var hintLabel: NSTextField!
+    var selectionRuleButton: OCRPillButton!
+    var selectionRule: SelectionAppRule?
     var pasteBackBtn: OCRPillButton!
     var copyBtn: OCRPillButton!
 
@@ -91,16 +94,16 @@ final class TextTranslateWindowController: NSObject, NSWindowDelegate, NSTextVie
     var translationToken: UInt64 = 0
     var translationTask: Task<Void, Never>?
     var dictionaryTask: Task<Void, Never>?
-    var pendingAutoCloseWork: DispatchWorkItem?
+    private var pendingAutoCloseWork: DispatchWorkItem?
     var copyFeedbackWork: DispatchWorkItem?
     var streamingRelayoutWork: DispatchWorkItem?
     var sessionResultCache = TranslationSessionCache()
     var cachedDictSource: String?
     var cachedDictEntry: SystemDictionaryEntry?
-    nonisolated(unsafe) var appearanceObserver: NSObjectProtocol?
+    nonisolated(unsafe) private var windowObservers: [NSObjectProtocol] = []
 
     deinit {
-        if let obs = appearanceObserver { NotificationCenter.default.removeObserver(obs) }
+        windowObservers.forEach { NotificationCenter.default.removeObserver($0) }
     }
 
     @inline(never)
@@ -164,6 +167,7 @@ final class TextTranslateWindowController: NSObject, NSWindowDelegate, NSTextVie
         initialText: String? = nil,
         sourceApp: NSRunningApplication? = nil,
         needsAccessibilityHint: Bool = false,
+        restoredMenuText: Bool = false,
         anchorPoint: NSPoint? = nil
     ) {
         translationTask?.cancel()
@@ -186,6 +190,8 @@ final class TextTranslateWindowController: NSObject, NSWindowDelegate, NSTextVie
 
         ensureWindowCreated()
         guard let win = window else { return }
+        configureSelectionRule(SelectionAppRule(sourceApp?.bundleIdentifier), name: sourceApp?.localizedName,
+                               restoredMenuText: restoredMenuText)
         if !win.isVisible { userManuallyResized = false }
 
         rebuildResultCards()
@@ -225,7 +231,7 @@ final class TextTranslateWindowController: NSObject, NSWindowDelegate, NSTextVie
         applyWindowLevelAndPin()
         applyWindowTheme(dark: ResultWindowChrome.prefersDarkAppearance)
 
-        isSuppressingAutoClose = true
+        isSuppressingAutoClose = false
         NSApp.activate(ignoringOtherApps: true)
         win.orderFrontRegardless()
         win.makeKeyAndOrderFront(nil)
@@ -233,10 +239,6 @@ final class TextTranslateWindowController: NSObject, NSWindowDelegate, NSTextVie
         if trimmed.isEmpty {
             win.makeFirstResponder(sourceTextView)
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
-            self?.isSuppressingAutoClose = false
-        }
-
         if !trimmed.isEmpty {
             triggerTranslation()
         }
@@ -280,9 +282,13 @@ final class TextTranslateWindowController: NSObject, NSWindowDelegate, NSTextVie
         syncControlsFromState()
         relayoutContent(autoAdjustHeight: false)
 
-        appearanceObserver = NotificationCenter.default.addObserver(forName: .msnipAppearanceDidChange, object: nil, queue: .main) { [weak self] _ in
-            Task { @MainActor [weak self] in self?.applyWindowTheme(dark: ResultWindowChrome.prefersDarkAppearance) }
+        // 划词小窗可能还没拿到键盘焦点就切出了应用，此时不会收到窗口失焦通知。
+        windowObservers = ResultWindowChrome.observeAppActivation(of: panel) { [weak self] active in
+            self?.appActivationChanged(active)
         }
+        windowObservers.append(NotificationCenter.default.addObserver(forName: .msnipAppearanceDidChange, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor [weak self] in self?.applyWindowTheme(dark: ResultWindowChrome.prefersDarkAppearance) }
+        })
     }
 
     func closeWindow() {
@@ -318,26 +324,30 @@ final class TextTranslateWindowController: NSObject, NSWindowDelegate, NSTextVie
     }
 
     func windowDidBecomeKey(_ notification: Notification) {
+        pendingAutoCloseWork?.cancel(); pendingAutoCloseWork = nil
         isSuppressingAutoClose = false
         ResultWindowChrome.alignTrafficLights(in: window, barHeight: 32, customX: [12])
         if let win = window { ResultWindowChrome.applyWindowLevel(to: win, alwaysOnTop: true) }
     }
 
-    func windowDidResignKey(_ notification: Notification) {
-        guard !isPinned, !isSuppressingAutoClose else { return }
-        pendingAutoCloseWork?.cancel()
+    private var canAutoClose: Bool {
+        guard let window, window.isVisible, !window.isMiniaturized, window.attachedSheet == nil else { return false }
+        return !isPinned && !isSuppressingAutoClose && NSApp.modalWindow == nil
+            && !LanguagePickerPopover.shared.isShown && !MSnipOptionPopover.shared.isActive
+    }
+
+    private func appActivationChanged(_ active: Bool) {
+        pendingAutoCloseWork?.cancel(); pendingAutoCloseWork = nil
+        guard !active, canAutoClose else { return }
+        // 等系统完成焦点交接再复核，切回应用、固定窗口或展开菜单时都要保留当前译文。
         let work = DispatchWorkItem { [weak self] in
-            Task { @MainActor [weak self] in
-                guard let self, !self.isPinned, !self.isSuppressingAutoClose,
-                      let win = self.window, win.isVisible, !win.isKeyWindow,
-                      !LanguagePickerPopover.shared.isShown,
-                      !MSnipOptionPopover.shared.isShown,
-                      NSApp.keyWindow == nil else { return }
-                self.closeWindow()
-            }
+            guard let self else { return }
+            self.pendingAutoCloseWork = nil
+            guard !NSApp.isActive, !NSApp.isHidden, self.window?.isKeyWindow == false, self.canAutoClose else { return }
+            self.closeWindow()
         }
         pendingAutoCloseWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.08, execute: work)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: work)
     }
 
     func windowWillClose(_ notification: Notification) {
@@ -354,16 +364,15 @@ final class TextTranslateWindowController: NSObject, NSWindowDelegate, NSTextVie
             ResultWindowKind.textTranslate.saveFrame(f)
         }
         sourceApp = nil
+        selectionRule = nil
         currentDictEntry = nil
         sessionResultCache.removeAll()
         cachedDictSource = nil
         cachedDictEntry = nil
         pendingAutoHeightAfterPopover = false
         resultCards.removeAll()
-        if let obs = appearanceObserver {
-            NotificationCenter.default.removeObserver(obs)
-            appearanceObserver = nil
-        }
+        windowObservers.forEach { NotificationCenter.default.removeObserver($0) }
+        windowObservers.removeAll()
         sourceTextView?.delegate = nil
         window?.delegate = nil; window?.contentView = nil; window = nil
         onWindowClosed?()

@@ -90,7 +90,8 @@ func testMilestone3To5Features() {
     let testPB = NSPasteboard.withUniqueName()
     defer { testPB.releaseGlobally() }
     let retinaShot = makeSolidFrame(width: 240, height: 140, r: 0.18, g: 0.62, b: 0.95)
-    _ = ClipboardImagePromise.write(cgImage: retinaShot, scaleFactor: 2.0, to: testPB)
+    let written = ClipboardImagePromise.write(cgImage: retinaShot, scaleFactor: 2.0, to: testPB)
+    check(written == testPB.changeCount && written >= 0, "剪贴板应返回截图实际持有的版本")
     if let pngBytes = testPB.data(forType: .png),
        let decodedRep = NSBitmapImageRep(data: pngBytes) {
         check(decodedRep.pixelsWide == 240 && decodedRep.pixelsHigh == 140, "延迟剪贴板按需编码的 PNG 应保留完整 240×140 物理像素")
@@ -632,6 +633,7 @@ private final class MockClipboardProjectionDriver: ClipboardProjectionDriver {
     var frontmostPID: pid_t = 4242
     var changeCount: Int = 100
     var writtenModes: [ClipboardProjectionMode] = []
+    var failWrite = false
     var syntheticCommandVCount = 0
     var pendingProbes: [@MainActor (EditorFocusClassification) -> Void] = []
     var scheduledItems: [(delay: TimeInterval, work: DispatchWorkItem)] = []
@@ -641,6 +643,7 @@ private final class MockClipboardProjectionDriver: ClipboardProjectionDriver {
 
     func writeProjection(mode: ClipboardProjectionMode, transient: Bool, probe: ClipboardConsumptionProbe?) -> Int {
         changeCount += 1
+        if failWrite { return -1 }
         writtenModes.append(mode)
         return changeCount
     }
@@ -691,6 +694,20 @@ private func testAsyncEditorClipboardProjectionStateMachine(sampleImage: CGImage
               "切进内置终端后立即按 ⌘V，后台探测命中终端应立刻补发一次合成 ⌘V")
         drv.fireNextTimer()
         check(drv.syntheticCommandVCount == 1, "已由异步探测补发的首次粘贴不应再被 120ms 兜底重复粘贴")
+    }
+
+    // 立即确认焦点和延迟复核两条路径都不能在写入失败后继续补粘贴。
+    for delayed in [false, true] {
+        let drv = MockClipboardProjectionDriver()
+        let mgr = SmartClipboardProjectionManager(testDriver: drv)
+        mgr.driveEditorActivated(pid: editorPID, bundleID: editorBID, image: sampleImage)
+        if delayed { drv.resolveLatestProbe(.indeterminate) }
+        mgr.driveEditorCommandV()
+        if delayed { drv.fireNextTimer() }
+        drv.failWrite = true
+        drv.resolveLatestProbe(.terminal)
+        check(drv.syntheticCommandVCount == 0 && mgr.currentProjectionMode == .imageOnly,
+              "写入终端路径失败时不得补发 ⌘V 或继续持有路径投影")
     }
 
     // 2) 离开终端切回代码区：焦点变化瞬间应立即撤掉旧路径，避免立即按 ⌘V 把路径插进源码
@@ -750,9 +767,24 @@ private func testAsyncEditorClipboardProjectionStateMachine(sampleImage: CGImage
         drv.fireNextTimer() // 220ms 计时器触发，进入飞行中的回落复核探测
         check(drv.pendingProbes.count == 1, "220ms 回落计时器触发后应进入异步复核阶段")
         check(mgr.beginTransientPasteboardBorrow(), "借用剪贴板应识别当前归属权")
-        mgr.endTransientPasteboardBorrow(restoreOwnedProjection: true)
+        check(mgr.endTransientPasteboardBorrow(restoreOwnedProjection: true), "借用结束须确认已恢复截图投影")
         drv.fireNextTimer() // 归还后重新调度的 220ms 回落计时器
         drv.resolveLatestProbe(.indeterminate)
         check(mgr.currentProjectionMode == .imageOnly, "剪贴板借用结束后应恢复未完成的路径回落并回到纯净图像")
+        check(mgr.beginTransientPasteboardBorrow() && !mgr.endTransientPasteboardBorrow(restoreOwnedProjection: false),
+              "未重挂投影时不能报告还原成功")
+    }
+
+    // 取词期间切换应用时，即使剪贴板版本已变化，也不能把终端路径覆盖到新内容上。
+    do {
+        let drv = MockClipboardProjectionDriver()
+        let mgr = SmartClipboardProjectionManager(testDriver: drv)
+        mgr.driveEditorActivated(pid: editorPID, bundleID: editorBID, image: sampleImage)
+        check(mgr.beginTransientPasteboardBorrow(), "取词前应持有截图")
+        drv.changeCount += 1
+        let userCopy = drv.changeCount
+        mgr.driveEditorActivated(pid: 7, bundleID: "com.apple.Terminal")
+        check(drv.changeCount == userCopy && !mgr.endTransientPasteboardBorrow(restoreOwnedProjection: false),
+              "借用期间切换应用不得抢回用户刚复制的内容")
     }
 }

@@ -151,6 +151,7 @@ enum DebugSettingsSnapshot {
         formFailures += ToastHUD.auditProgressPresentation()
         formFailures += autoreleasepool { QuickAccessOverlayController.auditDismissal { quickAccessProbe = $0 } }
         formFailures += auditFocusedCopy()
+        formFailures += auditSelectionWindow()
         formFailures += auditFrozenImage()
         formFailures += auditOverlayInput()
         renderCustomBars(to: outDir, suffix: suffix)
@@ -647,6 +648,7 @@ enum DebugSettingsSnapshot {
         LanguagePickerPopover.shared.showSource(anchoredTo: anchor, current: .auto, dark: true, onPick: { _ in })
         render(LanguagePickerPopover.shared.debugContentView, "source-language")
 
+        failures += auditSelectionRule(to: dir, suffix: suffix)
         failures += auditComparePopover(anchor: anchor, dir: dir, suffix: suffix)
 
         var selectedIDs: [String] = []

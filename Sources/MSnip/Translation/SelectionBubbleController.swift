@@ -4,7 +4,7 @@ import Foundation
 import MSnipCore
 import QuartzCore
 
-/// 悬浮译标优先读取辅助功能选区，必要时短暂借用剪贴板。关闭时移除监听和窗口。
+/// 悬浮译标默认只读选区，只有用户为来源应用开启增强划词后才允许临时复制。关闭时移除监听和窗口。
 @MainActor
 final class SelectionBubbleController: NSObject {
     var isSuppressed: (() -> Bool)?
@@ -25,9 +25,9 @@ final class SelectionBubbleController: NSObject {
         let pid: pid_t
         let bundleID: String?
         let clickCount: Int
-        let pasteboardCount: Int
+        let pasteboardCount: Int?
         let dragCount: Int
-        let onText: Bool
+        let menuCopyEnabled: Bool
     }
     private var mouseDown: MouseDown?
     private var downProbe: Task<SelectionAXReader.Probe, Never>?
@@ -99,15 +99,18 @@ final class SelectionBubbleController: NSObject {
             let blockedMods: NSEvent.ModifierFlags = allowOpt ? [.command, .control] : [.command, .control, .option]
             guard mods.intersection(blockedMods).isEmpty else { return }
             let pid = app.processIdentifier
+            let menuCopyEnabled = SelectionAppRule(bundleID)?.enabled == true
+            // 未授权的普通应用无需观察系统剪贴板。终端和编辑器可额外核对本次选中即复制。
+            let observeClipboard = (menuCopyEnabled || allowOpt) && !SelectionTextGrabber.isBusy
             mouseDown = MouseDown(
                 point: point, timestamp: event.timestamp, pid: pid, bundleID: bundleID,
-                clickCount: event.clickCount, pasteboardCount: NSPasteboard.general.changeCount,
-                dragCount: NSPasteboard(name: .drag).changeCount, onText: Self.showsTextCursor()
+                clickCount: event.clickCount, pasteboardCount: observeClipboard ? NSPasteboard.general.changeCount : nil,
+                dragCount: NSPasteboard(name: .drag).changeCount, menuCopyEnabled: menuCopyEnabled
             )
             let trimTerminalSpaces = ClipboardTerminalAdapter.isTerminalBundleID(bundleID)
             downProbe = Task {
                 var result = await SelectionAXReader.read(
-                    pid: pid, at: point, preflight: true, trimTrailingLineSpaces: trimTerminalSpaces
+                    pid: pid, at: point, preflight: true, trimTrailingLineSpaces: trimTerminalSpaces, checkMenuWindow: menuCopyEnabled
                 )
                 // 已经拖开或松手时，读到的可能就是这次新选的文字，不能拿来当作旧选区过滤。
                 if case .text = result.selection {
@@ -131,12 +134,10 @@ final class SelectionBubbleController: NSObject {
                 durationSeconds: event.timestamp - start.timestamp, clickCount: clicks,
                 hasDisqualifyingModifiers: hasDisqualifying
             ) else { cancelInspection(); return }
-            // 从行首空白处起拖时，进入文字后才变成 I 形。双击可能刚进入单元格编辑，只看按下时的光标。
-            let onText = start.onText || (clicks < 2 && Self.showsTextCursor())
             let anchor = flipY(point)
             let released = ContinuousClock.now
             let terminal = ClipboardTerminalAdapter.isTerminalBundleID(start.bundleID)
-            let releaseCount = NSPasteboard.general.changeCount
+            let releaseCount = start.pasteboardCount != nil && !SelectionTextGrabber.isBusy ? NSPasteboard.general.changeCount : nil
             installDismissMonitors()
             inspectTask = Task { [weak self] in
                 guard let self else { return }
@@ -148,36 +149,38 @@ final class SelectionBubbleController: NSObject {
                 }
                 let prior = await before.value
                 guard prior.selection != .blocked else { return }
-                var first: SelectionReading?
-                // 两次读取以松手为起点。慢应用按下时的 AX 查询不会再叠加固定延迟。
-                for delay in [40, 120] {
+                var inspection = SelectionBubbleInspection(before: prior.selection, clickCount: clicks)
+                let canUseClipboard = prior.window != nil && releaseCount != nil
+                var canUseMenu = canUseClipboard && start.menuCopyEnabled && prior.permitsMenuCopy
+                    && releaseCount == start.pasteboardCount && (clicks >= 2 || dragDist >= 10)
+                // 在原有的等待时间内多读一次 AX。所有时刻均从松手算起，尽早返回原生选区。
+                for delay in SelectionBubbleInspection.delaysMS {
                     do { try await Task.sleep(until: released + .milliseconds(delay), clock: .continuous) }
                     catch { return }
                     guard sourceApp(for: start.pid, allowOptionHeld: allowOpt) != nil else { return }
-                    let current = await SelectionAXReader.read(pid: start.pid, at: point, trimTrailingLineSpaces: terminal)
+                    // AX 可能长时间无响应。只在最后一次查询前确认松手附近的写入，避免认领之后无关的复制。
+                    let final = delay == SelectionBubbleInspection.delaysMS.last
+                    let terminalCopy = final && allowOpt && canUseClipboard && ContinuousClock.now <= released + .milliseconds(delay + 25)
+                        && NSPasteboard.general.changeCount != start.pasteboardCount
+                    let current = await SelectionAXReader.read(pid: start.pid, at: point, trimTrailingLineSpaces: terminal,
+                                                               checkMenuWindow: canUseMenu)
                     guard !Task.isCancelled, current.sameWindow(as: prior) else { return }
-                    let step = SelectionGestureFilter.bubbleStep(
-                        before: prior.selection, after: current.selection, clickCount: clicks,
-                        differentElement: current.differentElement(from: prior), retrying: first, isTerminal: terminal
+                    canUseMenu = canUseMenu && current.permitsMenuCopy && current.menuWindowID == prior.menuWindowID
+                    let step = inspection.step(
+                        current.selection, differentElement: current.differentElement(from: prior), final: final,
+                        menuCopyAllowed: canUseMenu && NSPasteboard.general.changeCount == start.pasteboardCount,
+                        terminalCopyAvailable: terminalCopy && current.window != nil
                     )
                     let text: String
                     switch step {
                     case .stop: return
-                    case .retry:
-                        first = current.selection
-                        continue
+                    case .retry: continue
                     case .show:
                         guard case .text(let value, _, _) = current.selection else { return }
                         text = value
-                    case .fallback, .terminalCopy:
-                        guard SelectionGestureFilter.allowsClipboardBubbleFallback(forBundleID: start.bundleID) else { return }
-                        // 给终端的「选中即复制」留出时间，避免主动复制两次。
-                        if NSPasteboard.general.changeCount == start.pasteboardCount {
-                            do { try await Task.sleep(until: released + .milliseconds(245), clock: .continuous) }
-                            catch { return }
-                        }
-                        guard let value = await inspectClipboard(start, at: point, probe: current, onText: onText,
-                            allowOption: allowOpt, mayCopy: step == .fallback && (clicks >= 2 || dragDist >= 10),
+                    case .copyFromMenu, .terminalCopy:
+                        guard let releaseCount, let value = await inspectClipboard(start, at: point, probe: current,
+                            allowOption: allowOpt, mayCopy: step == .copyFromMenu,
                             releaseCount: releaseCount), SelectionGestureFilter.isValidBubbleSelection(value) else { return }
                         text = value
                     }
@@ -191,39 +194,27 @@ final class SelectionBubbleController: NSObject {
         }
     }
 
-    private static func showsTextCursor() -> Bool {
-        guard let cursor = NSCursor.currentSystem else { return false }
-        let beam = NSCursor.iBeam
-        return SelectionGestureFilter.isTextCursor(size: cursor.image.size, hotSpot: cursor.hotSpot,
-                                                   like: beam.image.size, beamHotSpot: beam.hotSpot)
-    }
-
     private func inspectClipboard(_ start: MouseDown, at point: CGPoint, probe: SelectionAXReader.Probe,
-                                  onText: Bool, allowOption: Bool, mayCopy: Bool, releaseCount: Int) async -> String? {
+                                  allowOption: Bool, mayCopy: Bool, releaseCount: Int) async -> String? {
         let board = NSPasteboard.general
         let pid = start.pid
-        guard sourceApp(for: pid, allowOptionHeld: allowOption) != nil else { return nil }
-        let written = board.changeCount != start.pasteboardCount
-        // 拖选单元格、列表或画布也可能有可用的「拷贝」菜单。只有文字光标或已确认的终端才可以主动借用。
-        if written || !onText {
+        guard let before = start.pasteboardCount, sourceApp(for: pid, allowOptionHeld: allowOption) != nil else { return nil }
+        if !mayCopy {
             guard await SelectionAXReader.isTerminal(pid: pid, bundleID: start.bundleID),
                   sourceApp(for: pid, allowOptionHeld: allowOption) != nil else { return nil }
-        }
-        if written {
             // 终端自行复制时只读，不归还快照。未标明来源的写入必须发生在松手后。
             let latest = await SelectionAXReader.recheckBeforeCopy(pid: pid, at: point, probe: probe)
             guard latest != .blocked, sourceApp(for: pid, allowOptionHeld: allowOption) != nil else { return nil }
             if case .text(let text, _, _) = latest { return text }
-            return TranslationPasteboard.readCopy(on: board, after: start.pasteboardCount, from: start.bundleID,
-                                                  requireSource: releaseCount != start.pasteboardCount)?.text
+            return TranslationPasteboard.readCopy(on: board, after: before, from: start.bundleID,
+                                                  terminalReleaseCount: releaseCount)?.text
         }
-        guard mayCopy else { return nil }
-        let command = await SelectionTextGrabber.planClipboardCommand(
-            pid: pid, bundleID: start.bundleID, commandKey: "C", pointer: point
-        )
+        let menu = await Task.detached(priority: .userInitiated) {
+            SelectionAXReader.probeMenuItem(pid: pid, commandKey: "C")
+        }.value
         guard sourceApp(for: pid, allowOptionHeld: allowOption) != nil else { return nil }
         return await SelectionTextGrabber.copySelectionForBubble(
-            command: command, pid: pid, pointer: point, probe: probe, before: start.pasteboardCount
+            menu: menu, pid: pid, pointer: point, probe: probe, before: before
         )
     }
 

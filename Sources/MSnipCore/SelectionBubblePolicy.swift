@@ -5,10 +5,19 @@ import Foundation
 package enum SelectionReading: Equatable, Sendable {
     case text(String, range: NSRange? = nil, bounds: CGRect? = nil)
     case empty, unavailable, blocked
+
+    /// 菜单处理期间，原生选区可能刚刚可读，也可能已被清空。只有仍读不到时才用副本。
+    package func textAfterMenuCopy(_ copied: String) -> String? {
+        switch self {
+        case .text(let text, _, _): return text
+        case .unavailable: return copied
+        case .empty, .blocked: return nil
+        }
+    }
 }
 
 package enum SelectionBubbleStep: Equatable, Sendable {
-    case show, retry, fallback, stop
+    case show, retry, copyFromMenu, stop
     /// 终端程序自行高亮并复制，绝不能按拷贝菜单或发送按键。
     case terminalCopy
 }
@@ -26,41 +35,45 @@ extension SelectionGestureFilter {
         }
         return String(decoding: bytes[..<end], as: UTF8.self)
     }
+}
 
-    /// I 形光标说明应用此刻允许拖选文字，表格单元格、画布和列表都不会显示它。只比外形比例和热点的相对位置，
-    /// 用户调大指针或改了颜色也能认出，竖排文字的光标外形相近，也在容差内。
-    package static func isTextCursor(size: CGSize, hotSpot: CGPoint, like beam: CGSize, beamHotSpot: CGPoint) -> Bool {
-        // 尺寸为零时比值是 inf 或 nan，比较结果都是 false。
-        func close(_ a: CGFloat, _ b: CGFloat) -> Bool { abs(a - b) < 0.03 }
-        return close(size.width / size.height, beam.width / beam.height)
-            && close(hotSpot.x / size.width, beamHotSpot.x / beam.width)
-            && close(hotSpot.y / size.height, beamHotSpot.y / beam.height)
+/// 每次手势独立记录所有读取结果。后续的 AX 超时不能抹掉先前见到的空选区或旧选文。
+package struct SelectionBubbleInspection {
+    package static let delaysMS = [40, 120, 245]
+    private let before: SelectionReading
+    private let clickCount: Int
+    private var sawText = false
+    private var sawEmpty = false
+
+    package init(before: SelectionReading, clickCount: Int) {
+        self.before = before
+        self.clickCount = clickCount
+        if case .text = before { sawText = true }
     }
 
-    /// retrying 只记录松手后的第一次查询，不能把按下时的旧选区当作重试依据。
-    package static func bubbleStep(
-        before: SelectionReading, after: SelectionReading, clickCount: Int, differentElement: Bool,
-        retrying first: SelectionReading?, isTerminal: Bool
-    ) -> SelectionBubbleStep {
-        guard before != .blocked, first != .blocked else { return .stop }
+    package mutating func step(_ after: SelectionReading, differentElement: Bool, final: Bool,
+                               menuCopyAllowed: Bool, terminalCopyAvailable: Bool) -> SelectionBubbleStep {
+        guard before != .blocked else { return .stop }
         switch after {
         case .blocked: return .stop
         case .empty, .unavailable:
-            guard let first else { return .retry }
-            if first == .unavailable && after == .unavailable { return .fallback }
-            guard isTerminal, first == .empty || first == .unavailable else { return .stop }
-            return .terminalCopy
+            if after == .empty { sawEmpty = true }
+            guard final else { return .retry }
+            guard !sawText else { return .stop }
+            if terminalCopyAvailable { return .terminalCopy }
+            return !sawEmpty && menuCopyAllowed ? .copyFromMenu : .stop
         case .text(let text, let range, let bounds):
-            guard isValidBubbleSelection(text) else { return .stop }
+            sawText = true
+            guard SelectionGestureFilter.isValidBubbleSelection(text) else { return .stop }
             guard clickCount < 2, !differentElement,
                   case .text(let old, let oldRange, let oldBounds) = before, old == text else { return .show }
             if let range, let oldRange {
                 if range != oldRange { return .show }
-            } else if didWindowGeometryChange(before: oldBounds, after: bounds) {
+            } else if SelectionGestureFilter.didWindowGeometryChange(before: oldBounds, after: bounds) {
                 return .show
             }
             // 松手首帧应用可能还没有更新选区。重试仍是原处的原文时，复制也只会得到旧选区。
-            return first == nil ? .retry : .stop
+            return final ? .stop : .retry
         }
     }
 }

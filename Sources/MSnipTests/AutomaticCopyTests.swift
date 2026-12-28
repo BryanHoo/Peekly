@@ -2,19 +2,6 @@ import CoreGraphics
 import Foundation
 import MSnipCore
 
-func testTextCursorEvidence() {
-    let beam = CGSize(width: 23, height: 22), hot = CGPoint(x: 12, y: 11)
-    func text(_ w: CGFloat, _ h: CGFloat, _ x: CGFloat, _ y: CGFloat) -> Bool {
-        SelectionGestureFilter.isTextCursor(size: CGSize(width: w, height: h), hotSpot: CGPoint(x: x, y: y), like: beam, beamHotSpot: hot)
-    }
-    check(text(23, 22, 12, 11) && text(46, 44, 24, 22) && text(22, 21, 11, 10),
-          "I 形、放大后的 I 形和竖排文字光标都能证明正在选文字")
-    for (w, h, x, y) in [(28, 40, 5, 5), (24, 24, 11, 11), (32, 32, 15, 16), (32, 32, 12, 8), (24, 24, 12, 12),
-                         (24, 24, 12, 11), (24, 24, 12, 13), (30, 24, 15, 12), (24, 28, 12, 14), (16, 16, 8, 8), (0, 0, 0, 0)] as [(CGFloat, CGFloat, CGFloat, CGFloat)] {
-        check(!text(w, h, x, y), "箭头、十字、抓手和缩放光标不能当作选中文字的证据：\(w)×\(h)")
-    }
-}
-
 func testAutomaticCopyPolicy() {
     /// 9 秒按下、10 秒松手的一次操作，`drag` 为空表示没有拖动。
     func after(drag: TimeInterval? = 9.9, clicks: Int = 1, _ more: (inout AutomaticCopyPolicy) -> Void = { _ in }) -> AutomaticCopyPolicy {
@@ -59,8 +46,9 @@ func testSelectionTrigger() {
     let next = Read.text("划词", range: NSRange(location: 8, length: 2))
     func step(_ before: Read, _ after: Read, clicks: Int = 1, final: Bool = true,
               differentElement: Bool = false) -> SelectionBubbleStep {
-        SelectionGestureFilter.bubbleStep(before: before, after: after, clickCount: clicks,
-                                         differentElement: differentElement, retrying: final ? after : nil, isTerminal: false)
+        var inspection = SelectionBubbleInspection(before: before, clickCount: clicks)
+        return inspection.step(after, differentElement: differentElement, final: final,
+                               menuCopyAllowed: true, terminalCopyAvailable: false)
     }
     check(step(.empty, word, final: false) == .show, "新选中的短词第一次读到就展示")
     check(step(word, next) == .show, "同一单词出现在不同范围也要触发")
@@ -72,22 +60,45 @@ func testSelectionTrigger() {
     check(step(word, word, clicks: 2) == .show && step(word, word, clicks: 3) == .show, "双击三击允许重新选中原词")
     check(step(.blocked, word) == .stop && step(word, .blocked, final: false) == .stop, "任一端命中受保护控件都停止")
     check(step(word, .empty, final: false) == .retry && step(word, .empty) == .stop, "明确无选区不得触发复制")
-    check(step(.unavailable, .unavailable, final: false) == .retry && step(.unavailable, .unavailable) == .fallback,
+    check(step(word, .unavailable) == .stop, "按下时已有选区，松手后选区消失不能触发复制")
+    check(Read.empty.textAfterMenuCopy("旧") == nil && Read.blocked.textAfterMenuCopy("旧") == nil,
+          "菜单返回时选区已清空或受到保护，不显示复制结果")
+    check(word.textAfterMenuCopy("旧") == "划词" && Read.unavailable.textAfterMenuCopy("副本") == "副本",
+          "拷贝后复核优先采用原生选区，仍不可读时才用副本")
+    check(step(.unavailable, .unavailable, final: false) == .retry && step(.unavailable, .unavailable) == .copyFromMenu,
           "辅助功能确实不可用才允许进一步判断剪贴板")
-    func retry(_ first: Read, _ last: Read, terminal: Bool = true, clicks: Int = 1) -> SelectionBubbleStep {
-        SelectionGestureFilter.bubbleStep(before: .empty, after: last, clickCount: clicks,
-                                         differentElement: false, retrying: first, isTerminal: terminal)
+    func inspect(_ reads: [Read], before: Read = .empty, clicks: Int = 1,
+                 menu: Bool = true, terminalCopy: Bool = false) -> [SelectionBubbleStep] {
+        var inspection = SelectionBubbleInspection(before: before, clickCount: clicks)
+        var steps: [SelectionBubbleStep] = []
+        for (delay, read) in zip(SelectionBubbleInspection.delaysMS, reads) {
+            let result = inspection.step(read, differentElement: false, final: delay == SelectionBubbleInspection.delaysMS.last,
+                                         menuCopyAllowed: menu, terminalCopyAvailable: terminalCopy)
+            steps.append(result)
+            if result != .retry { break }
+        }
+        return steps
     }
-    for (first, last) in [(Read.empty, Read.empty), (.empty, .unavailable), (.unavailable, .empty)] {
-        check(retry(first, last) == .terminalCopy && retry(first, last, clicks: 2) == .terminalCopy,
-              "终端自绘选区拖选或双击只能被动接收本次自动复制")
-        check(retry(first, last, terminal: false) == .stop, "普通应用报告空选区不能借用剪贴板")
+    let missing = [Read.unavailable, .unavailable, .unavailable]
+    for clicks in 1...3 {
+        check(inspect(missing, clicks: clicks) == [.retry, .retry, .copyFromMenu], "三次原生取词均不可用才可尝试菜单")
+        check(inspect(missing, clicks: clicks, menu: false).last == .stop, "无法核实目标时禁止复制")
+        check(inspect(missing, clicks: clicks, terminalCopy: true).last == .terminalCopy, "终端已复制就不再点菜单")
+        check(inspect(missing, before: word, clicks: clicks).last == .stop, "原选区消失时不得再次复制")
     }
-    check(retry(.empty, word) == .show && retry(.unavailable, word) == .show, "终端迟报的原生选区优先")
-    check(retry(.unavailable, .unavailable) == .fallback, "终端两次都读不到选区时保留原有复制通道")
-    check(retry(.empty, .blocked) == .stop && retry(.blocked, .empty) == .stop
-          && retry(word, .empty) == .stop && retry(word, .unavailable) == .stop,
-          "受保护或旧选区消失不能认领自动复制")
+    for i in missing.indices {
+        var reads = missing
+        reads[i] = .empty
+        check(inspect(reads).last == .stop, "任一次明确空选区都禁止主动复制")
+        check(inspect(reads, terminalCopy: true).last == .terminalCopy, "自绘终端可接受本次自动复制")
+        reads[i] = .blocked
+        check(inspect(reads, terminalCopy: true).last == .stop, "受保护的选区必须立即停止")
+    }
+    check(inspect([.empty, word], terminalCopy: true) == [.retry, .show]
+          && inspect([.unavailable, .empty, word], terminalCopy: true) == [.retry, .retry, .show],
+          "即使终端已经复制，仍优先采用迟到的原生选区")
+    check(inspect([word, .unavailable, .empty], before: word, terminalCopy: true) == [.retry, .retry, .stop],
+          "旧选区消失不能认领自动复制")
     check(SelectionGestureFilter.shouldInspect(dragDistance: 80, durationSeconds: 15, clickCount: 1, hasDisqualifyingModifiers: false)
           && SelectionGestureFilter.isValidBubbleSelection(String(repeating: "字", count: 16_000)), "终端长选区允许较慢的拖选")
     check(SelectionGestureFilter.trimmingTrailingLineSpaces(in: "  中文  \r\n\tcode\t\n  ✅  ") == "  中文\r\n\tcode\n  ✅",

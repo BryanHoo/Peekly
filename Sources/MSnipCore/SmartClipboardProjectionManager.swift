@@ -187,10 +187,11 @@ public final class SmartClipboardProjectionManager {
         return owned
     }
 
-    public func endTransientPasteboardBorrow(restoreOwnedProjection: Bool) {
+    /// 只有借用前的截图确实重新写入，且仍持有剪贴板时，才能报告恢复成功。
+    @discardableResult
+    public func endTransientPasteboardBorrow(restoreOwnedProjection: Bool) -> Bool {
         transientBorrowDepth = max(0, transientBorrowDepth - 1)
-        guard transientBorrowDepth == 0 else { return }
-        let resume = resumeAfterBorrow
+        guard transientBorrowDepth == 0, let resume = resumeAfterBorrow else { return false }
         resumeAfterBorrow = nil
         if restoreOwnedProjection, trackedBacking != nil, trackedFileBox != nil {
             let needsProbe = !isForcedPathMode && activeEditorPID > 0 && lastMode == .imageOnly
@@ -198,9 +199,10 @@ public final class SmartClipboardProjectionManager {
         }
         // 借用期间暂停的计时器要接着跑：否则刚在终端粘贴过的截图会一直停在「路径」模式。
         // ⌘V 后的补粘贴只在几十毫秒内有意义，借用结束时已过期，不再恢复
-        guard let resume, checkOwnershipOrClear() else { return }
+        guard checkOwnershipOrClear() else { return false }
         if let pid = resume.revertPID { scheduleOpaqueEditorRevert(expectedPID: pid) }
         if resume.refreshProbe { handleImageConsumedInEditor() }
+        return restoreOwnedProjection
     }
 
     // MARK: - Observers & State Transitions
@@ -314,7 +316,7 @@ public final class SmartClipboardProjectionManager {
                 }
 
                 self.activeEditorFocus = liveFocus
-                self.writeProjection(mode: .terminalImageAndPath, transient: true, attachProbe: false)
+                guard self.writeProjection(mode: .terminalImageAndPath, transient: true, attachProbe: false) else { return }
                 self.postSyntheticCommandV()
                 if liveFocus == .indeterminate { self.scheduleOpaqueEditorRevert(expectedPID: targetPID) }
             }
@@ -408,7 +410,7 @@ public final class SmartClipboardProjectionManager {
                     shouldReplayPaste = false
                 }
                 if self.lastMode != .terminalImageAndPath {
-                    self.writeProjection(mode: .terminalImageAndPath, transient: true, attachProbe: false)
+                    guard self.writeProjection(mode: .terminalImageAndPath, transient: true, attachProbe: false) else { return }
                 }
                 if shouldReplayPaste {
                     self.postSyntheticCommandV()
@@ -450,8 +452,9 @@ public final class SmartClipboardProjectionManager {
         }
     }
 
-    private func writeProjection(mode: ClipboardProjectionMode, transient: Bool, attachProbe: Bool) {
-        guard let backing = trackedBacking, let box = trackedFileBox else { return }
+    @discardableResult
+    private func writeProjection(mode: ClipboardProjectionMode, transient: Bool, attachProbe: Bool) -> Bool {
+        guard let backing = trackedBacking, let box = trackedFileBox else { return false }
         let probe: ClipboardConsumptionProbe? = attachProbe
             ? ClipboardConsumptionProbe { [weak self] in
                 Task { @MainActor [weak self] in self?.handleImageConsumedInEditor() }
@@ -471,8 +474,10 @@ public final class SmartClipboardProjectionManager {
             }
         }
         isInternalReproject = false
+        guard trackedChangeCount >= 0 else { clearTrackedState(); return false }
         lastMode = mode
         currentProbe = probe
+        return true
     }
 
     private func postSyntheticCommandV() {
@@ -496,7 +501,8 @@ public final class SmartClipboardProjectionManager {
     @discardableResult
     private func checkOwnershipOrClear() -> Bool {
         guard trackedBacking != nil, trackedFileBox != nil else { return false }
-        if transientBorrowDepth > 0 { return true }
+        // 借用期间不能因切换应用或焦点而重写剪贴板，也不能提前销毁待恢复的截图。
+        if transientBorrowDepth > 0 { return false }
         if currentPasteboardChangeCount() != trackedChangeCount { clearTrackedState(); return false }
         return true
     }

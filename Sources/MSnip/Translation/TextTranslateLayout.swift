@@ -195,6 +195,9 @@ extension TextTranslateWindowController {
         hintLabel = ResultWindowChrome.makeLabel(L("↩ 翻译 · ⇧↩ 换行"), size: 10.5, weight: .regular, color: ResultTheme.inkMuted)
         hintLabel.lineBreakMode = .byTruncatingTail
         root.addSubview(hintLabel)
+        selectionRuleButton = OCRPillButton(title: "", height: 22, fontSize: 11)
+        selectionRuleButton.isHidden = true
+        root.addSubview(selectionRuleButton)
 
         pasteBackBtn = ResultWindowChrome.addPill(
             L("回填"), height: 24, fontSize: 11,
@@ -519,6 +522,14 @@ extension TextTranslateWindowController {
             let pbSz = pasteBackBtn.intrinsicContentSize
             pasteBackBtn.frame = NSRect(x: copyBtn.frame.minX - pbSz.width - ResultControlSpacing.actions, y: botBtnY, width: pbSz.width, height: 24)
             leftEdgeX = pasteBackBtn.frame.minX - 8
+        }
+        // 复用底栏左侧，复制成功等短时反馈优先，避免最窄窗口挤压回填和复制按钮。
+        let showRule = selectionRule != nil && copyFeedbackWork == nil && !needsAccessibilityBanner
+        selectionRuleButton.isHidden = !showRule
+        hintLabel.isHidden = showRule
+        if showRule {
+            let size = selectionRuleButton.intrinsicContentSize
+            selectionRuleButton.frame = NSRect(x: pad, y: round((botH - size.height) / 2), width: size.width, height: size.height)
         }
         hintLabel.sizeToFit()
         ResultWindowChrome.placeCenteredNonFlipped(hintLabel, x: pad, width: max(0, leftEdgeX - pad - 2), centerY: botH * 0.5)
