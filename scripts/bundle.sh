@@ -246,6 +246,28 @@ cat > "$CONTENTS/Info.plist" << EOF
     <true/>
     <key>NSHighResolutionCapable</key>
     <true/>
+    <!-- 自定义中转的域名由用户在运行时填写，HTTP 不能只放行本机和局域网。 -->
+    <key>NSAppTransportSecurity</key>
+    <dict>
+        <key>NSAllowsArbitraryLoads</key>
+        <true/>
+        <!-- 列入此处的更新和公式资源域名不继承全局放行，继续使用默认 ATS 策略。 -->
+        <key>NSExceptionDomains</key>
+        <dict>
+            <key>github.com</key>
+            <dict>
+                <key>NSIncludesSubdomains</key>
+                <true/>
+            </dict>
+            <key>githubusercontent.com</key>
+            <dict>
+                <key>NSIncludesSubdomains</key>
+                <true/>
+            </dict>
+            <key>cdn.jsdelivr.net</key>
+            <dict/>
+        </dict>
+    </dict>
     <key>CFBundleURLTypes</key>
     <array>
         <dict>
@@ -315,6 +337,13 @@ fi
 
 if ! codesign -d --entitlements - --xml "$APP_BUNDLE" 2>/dev/null | grep -q "com.apple.security.device.audio-input"; then
     echo "  ❌ 守门拦截：加固运行时缺少 com.apple.security.device.audio-input 权限声明，会导致无法申请麦克风权限" >&2
+    exit 1
+fi
+
+# macOS 会在存在任一细分开关时忽略 NSAllowsArbitraryLoads，即使该开关设为 false。
+if [ "$(plutil -extract NSAppTransportSecurity.NSAllowsArbitraryLoads raw -expect bool "$CONTENTS/Info.plist")" != true ] ||
+   plutil -extract NSAppTransportSecurity raw "$CONTENTS/Info.plist" | grep -Eq '^NSAllows(LocalNetworking|ArbitraryLoadsForMedia|ArbitraryLoadsInWebContent)$'; then
+    echo "  ❌ 打包后的应用会拦截用户配置的 HTTP 中转地址" >&2
     exit 1
 fi
 
