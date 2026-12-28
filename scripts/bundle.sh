@@ -102,7 +102,7 @@ BUILD_FLAGS=(
     -Xswiftc -Xllvm -Xswiftc -enable-linkonceodr-outlining
     -Xswiftc -Xllvm -Xswiftc -enable-merge-functions
     -Xswiftc -Xllvm -Xswiftc -mergefunc-use-aliases
-    -Xswiftc -Xllvm -Xswiftc -swiftmergefunc-threshold=6
+    -Xswiftc -Xllvm -Xswiftc -swiftmergefunc-threshold=1
     # 只在打包时禁用 LLVM 增量代码生成，避免沿用启用上述选项之前的目标文件。
     -Xswiftc -Xfrontend -Xswiftc -disable-incremental-llvm-codegen
     -Xswiftc -Xfrontend -Xswiftc -internalize-at-link
