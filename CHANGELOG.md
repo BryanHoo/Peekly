@@ -1,5 +1,12 @@
 # 更新日志
 
+## [0.4.2](https://github.com/BryanHoo/Peekly/releases/tag/v0.4.2) · 2026-12-28
+
+- 修复安装版无法连接自定义 HTTP 中转地址的问题。GitHub 更新和 jsDelivr 公式资源域名仍使用系统默认的传输安全策略。
+- **建议优先使用 HTTPS**。HTTP 以明文传输请求，途经网络的第三方可能读取或篡改请求内容，包括 API 密钥。
+
+[完整发布说明](docs/releases/v0.4.2.md)
+
 ## [0.4.1](https://github.com/BryanHoo/Peekly/releases/tag/v0.4.1) · 2026-12-27
 
 - 截图时，冻结画面沿用原图的 RGB 色域，减少 sRGB 和 Display P3 之间的色彩偏差。
