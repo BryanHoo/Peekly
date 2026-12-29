@@ -85,7 +85,7 @@ final class TranslationService {
 
     @inline(never)
     var selectableProfiles: [TranslationProviderProfile] {
-        settings.profiles.filter { $0.isEnabled }
+        settings.profiles.filter { $0.unreadyReason == nil }
     }
 
     @inline(never)
@@ -267,6 +267,14 @@ final class TranslationService {
         profile: TranslationProviderProfile,
         hostWindow: NSWindow?
     ) async -> (ok: Bool, message: String) {
+        let issue = profile.configurationIssue
+        if let issue, issue != .needsVerification {
+            let reason = TranslationDispatchResolution.unavailable(profile: profile, reason: issue, isExplicit: true)
+            return (false, reason.unavailableHeadline)
+        }
+        if profile.kind.isLLMProtocol && LLMTranslator.customHeaders(profile.customHeadersJSON) == nil {
+            return (false, L("请求头应为 JSON 对象，名称和值都要用双引号"))
+        }
         let t0 = ProcessInfo.processInfo.systemUptime
         do {
             let sample = "Screenshot translation is ready."
@@ -278,11 +286,38 @@ final class TranslationService {
                 hostWindow: hostWindow,
                 onStreamChunk: nil
             )
+            let translated = out.trimmingCharacters(in: .whitespacesAndNewlines)
+            if profile.kind.isLLMProtocol && (translated.isEmpty || translated == sample) {
+                throw LLMTranslator.LLMError.emptyResponse
+            }
             let ms = Int(((ProcessInfo.processInfo.systemUptime - t0) * 1000).rounded())
-            return (true, L("✓ 连通正常 (%@ ms) · 示例译文：%@", ms, out))
+            return (true, L("%@ ms · 示例译文：%@", ms, out))
+        } catch LLMTranslator.LLMError.httpError(_, let detail) where profile.apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && Self.requiresAPIKey(detail) {
+            return (false, L("接口要求提供 API 密钥，请填写后重试"))
+        } catch LLMTranslator.LLMError.httpError(let code, _) where code == 401 || code == 403 {
+            return (false, L("接口拒绝访问（HTTP %@），请检查请求头和鉴权要求", code))
+        } catch LLMTranslator.LLMError.httpError(404, _) {
+            return (false, L("找不到接口或模型（HTTP 404），请检查地址和模型名称"))
+        } catch LLMTranslator.LLMError.httpError(200, let message) {
+            return (false, L("翻译接口返回错误：%@", message))
+        } catch LLMTranslator.LLMError.httpError(let code, _) where (500...599).contains(code) {
+            return (false, L("服务端出错（HTTP %@），请稍后重试", code))
+        } catch URLError.timedOut {
+            return (false, L("连接超时，请检查网络和接口地址"))
+        } catch URLError.notConnectedToInternet, URLError.networkConnectionLost {
+            return (false, L("网络连接已断开，请检查网络后重试"))
+        } catch URLError.cannotFindHost, URLError.cannotConnectToHost, URLError.dnsLookupFailed {
+            return (false, L("无法连接到服务，请检查接口地址"))
         } catch {
             return (false, L("✗ 测试失败：%@", error.localizedDescription))
         }
+    }
+
+    /// 401 和 403 也可能只是缺少自定义请求头，仅在接口明确说明缺少密钥时引导补填。
+    private static func requiresAPIKey(_ detail: String) -> Bool {
+        let message = detail.lowercased().replacingOccurrences(of: "_", with: " ").replacingOccurrences(of: "-", with: " ")
+        return ["missing api key", "api key is required", "api key required", "didn't provide an api key",
+                "缺少 api key", "缺少 api 密钥"].contains { message.contains($0) }
     }
 
     private func resolveReadyDispatch(preferredID: UUID?) throws -> (profile: TranslationProviderProfile, skippedDefault: SkippedDefaultServiceNotice?) {

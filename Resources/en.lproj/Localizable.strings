@@ -105,6 +105,9 @@
 "全局热键总开关关闭中 · 开启总开关后生效" = "Global shortcuts are off · Takes effect when they are turned on";
 "● 已生效 · 优先压过冲突应用与系统热键（关闭即彻底卸载）" = "● Active · Takes priority over conflicting apps and system shortcuts";
 "⚠ 需先授予「辅助功能」权限，当前自动回退常规热键" = "⚠ Needs Accessibility permission · Using regular shortcuts for now";
+"应用文件已更换，全局热键已暂停，请重新打开 Peekly" = "Peekly was replaced. Reopen it to resume global shortcuts.";
+"已暂停" = "Paused";
+"优先接管已暂停，当前使用常规热键。关闭后重新开启此选项可重试。" = "Priority Override is paused. Regular shortcuts are in use. Turn this option off and back on to retry.";
 "已优先接管" = "Priority On";
 "已开启头部优先接管，将压过冲突：%@" = "Priority override is on and takes precedence over: %@";
 "（点击查看冲突体检或开启强制优先接管）" = " (click to check conflicts or enable priority override)";
@@ -422,10 +425,17 @@
 "设为当前" = "Use";
 "测试连接" = "Test";
 "测试并启用" = "Test & Use";
+"待验证" = "Untested";
+"填地址" = "Set URL";
+"读取失败" = "Locked";
+"无法读取钥匙串密钥" = "Can't read key from Keychain";
+"接口无需密钥时可留空" = "Leave blank if not needed";
+"未能保存配置，请检查钥匙串和配置目录权限" = "Couldn't save. Check access to Keychain and the settings folder";
 "自定义 / 中转站" = "Custom / Relay";
 "macOS 内置神经网络 · 免费离线" = "Built into macOS · Free · Offline";
 "默认模型" = "Default model";
 "模型 %@" = "Model %@";
+"%@ · 免填密钥" = "%@ · No key required";
 "%@ · 本机离线免密钥" = "%@ · Local, no key";
 "%@ · 仅需填入 API 密钥" = "%@ · Just add an API key";
 "腾讯云机器翻译 · 填入 SecretId / SecretKey" = "Tencent Cloud Machine Translation · Enter SecretId / SecretKey";
@@ -466,7 +476,8 @@
 "如 data.translatedText" = "e.g. data.translatedText";
 "✓ 已设为当前翻译引擎" = "✓ Now the active translation service";
 "正在探测连通性…" = "Testing connection…";
-"%@ · 已启用" = "%@ · Enabled";
+"✓ 已启用 · %@" = "✓ Enabled · %@";
+"✓ 连通正常 · %@" = "✓ Connected · %@";
 "正在拉取服务端模型列表…" = "Fetching the model list…";
 "✓ 已拉取 %@ 个可用模型，请选择" = "✓ Found %@ model(s). Pick one";
 "可用模型 (%@)" = "Available Models (%@)";
@@ -915,8 +926,16 @@
 
 /* Translation/TranslationService.swift */
 "%@ (自动回退)" = "%@ (fallback)";
-"✓ 连通正常 (%@ ms) · 示例译文：%@" = "✓ Connected (%@ ms) · Sample: %@";
+"%@ ms · 示例译文：%@" = "%@ ms · Sample: %@";
+"接口要求提供 API 密钥，请填写后重试" = "This service requires an API key. Enter it and try again";
 "✗ 测试失败：%@" = "✗ Test failed: %@";
+"请求头应为 JSON 对象，名称和值都要用双引号" = "Use a JSON object with double-quoted header names and values";
+"接口拒绝访问（HTTP %@），请检查请求头和鉴权要求" = "Access denied (HTTP %@). Check headers and authentication";
+"找不到接口或模型（HTTP 404），请检查地址和模型名称" = "Not found (HTTP 404). Check the endpoint and model name";
+"服务端出错（HTTP %@），请稍后重试" = "Server error (HTTP %@). Try again later";
+"连接超时，请检查网络和接口地址" = "Timed out. Check your connection and endpoint";
+"网络连接已断开，请检查网络后重试" = "Check your network connection and try again";
+"无法连接到服务，请检查接口地址" = "Can't connect. Check the endpoint";
 
 /* Config/AppConfig.swift */
 "导出 Peekly 配置文件（不含任何 API 密钥）" = "Export Peekly Settings (no API keys)";
@@ -1240,6 +1259,7 @@
 /* Overlay/LongShotSession.swift */
 "长截图 · 在框内上下滚动 (%@ × %@)" = "Scrolling capture · Scroll up or down inside the frame (%@ × %@)";
 "开启「辅助功能」后可用自动滚动，当前可直接手动滚轮" = "Auto-scroll needs Accessibility permission · You can scroll manually now";
+"自动滚动暂不可用，请手动滚动继续长截图" = "Auto-scroll is unavailable. Scroll manually to continue capturing.";
 "横向长截图 · 在框内左右滑动页面拼接" = "Horizontal capture · Scroll left or right inside the frame";
 "纵向长截图 · 在框内上下滚动拼接" = "Vertical capture · Scroll up or down inside the frame";
 "暂无可撤回的上一段拼接" = "Nothing to undo";
@@ -1878,7 +1898,10 @@
 /* 默认翻译服务未就绪校验与回退提示 (#37) */
 "未启用" = "is disabled";
 "缺少接口地址" = "is missing an endpoint URL";
+"接口地址无效，请填写完整的 HTTP 或 HTTPS 地址" = "needs a complete HTTP or HTTPS endpoint URL";
 "缺少 API Key" = "is missing an API key";
+"尚未验证，请在「模型与服务」中测试并启用" = "is unverified. Test and enable it in Models & Services";
+"无法从钥匙串读取密钥，请检查访问权限" = "could not read the key from Keychain. Check access permissions";
 "缺少 App ID" = "is missing an App ID";
 "缺少 App ID 和密钥" = "is missing an App ID and key";
 "缺少请求模板" = "is missing a body template";

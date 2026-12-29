@@ -357,7 +357,7 @@ extension TranslationSettingsWindow {
         if let defBtn = setDefaultBtn {
             let btnW = defBtn.widthFitting(atLeast: 92)
             defBtn.frame = NSRect(x: contentW - rightPad - btnW, y: 15, width: btnW, height: 30)
-            let hdrW = max(80, defBtn.frame.minX - rightPad - 10)
+            let hdrW = max(80, (defBtn.isHidden ? contentW - rightPad : defBtn.frame.minX - 10) - rightPad)
             detailHeaderTitle?.frame.origin.x = rightPad
             detailHeaderTitle?.frame.size.width = hdrW
             detailHeaderSubtitle?.frame.origin.x = rightPad

@@ -200,10 +200,19 @@ extension DebugSettingsSnapshot {
             defer { board.releaseGlobally(); done = true }
             board.clearContents()
             board.setString("original", forType: .string)
+            let denied = await SelectionTextGrabber.copyFromFocusedInput(board: board, sendKey: { key in
+                if key == kVK_ANSI_A { problems.append("Selected all after copy was denied") }
+                return false
+            }) { nil }
+            guard case .failure(.missingAccessibility) = denied, board.string(forType: .string) == "original" else {
+                problems.append("Denied command must preserve clipboard and abort the operation")
+                return
+            }
             var selected = false
             let all = await SelectionTextGrabber.copyFromFocusedInput(board: board, sendKey: { key in
                 if key == kVK_ANSI_A { selected = true }
                 if key == kVK_ANSI_C && selected { board.clearContents(); board.setString("full", forType: .string) }
+                return true
             }) { nil }
             let full = try? all.get()
             if full?.replacesWholeInput != true || full?.sourceText != "full" {
@@ -213,10 +222,12 @@ extension DebugSettingsSnapshot {
                 if key == kVK_ANSI_A { problems.append("Reselected modified input") }
                 board.clearContents()
                 board.setString("edited", forType: .string)
+                return true
             }, expectedSelection: "full") { nil }
             guard case .failure(.selectionChanged) = changed else { problems.append("Modified input accepted"); return }
             let moved = await SelectionTextGrabber.copyFromFocusedInput(board: board, sendKey: { _ in
                 problems.append("Sent key after focus moved")
+                return true
             }) { .controlChanged }
             guard case .failure(.controlChanged) = moved else { problems.append("Lost focus failure"); return }
             let late = await SelectionTextGrabber.copyFromFocusedInput(board: board, sendKey: { key in
@@ -226,6 +237,7 @@ extension DebugSettingsSnapshot {
                     board.clearContents()
                     board.setString("selected", forType: .string)
                 }
+                return true
             }) { nil }
             let part = try? late.get()
             if part?.replacesWholeInput != false || part?.sourceText != "selected" {
@@ -237,6 +249,7 @@ extension DebugSettingsSnapshot {
                 board.setString("selection", forType: .string)
                 board.clearContents()
                 board.setString("user copy", forType: .string)
+                return true
             }) { nil }
             guard case .failure(.clipboardUnavailable) = interrupted, board.string(forType: .string) == "user copy" else {
                 problems.append("Grabbed or overwrote a newer user copy")

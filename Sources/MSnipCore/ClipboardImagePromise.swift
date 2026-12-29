@@ -4,10 +4,10 @@ import Foundation
 import ImageIO
 import UniformTypeIdentifiers
 
-/// 剪贴板数据消费探针（用于判断前台编辑器在收到 ⌘V 时是否读取了图像数据）
+/// 数据提供器无法识别读取方。记录请求发生的时间，区分按键前的预读和按键后的图片请求。
 public final class ClipboardConsumptionProbe: @unchecked Sendable {
     private let lock = NSLock()
-    private var imageRequested = false
+    private var imageRequestedAt: UInt64?
     private var stringRequested = false
     public var onImageRequested: (@Sendable () -> Void)?
 
@@ -15,11 +15,8 @@ public final class ClipboardConsumptionProbe: @unchecked Sendable {
         self.onImageRequested = onImageRequested
     }
 
-    public var wasImageRequested: Bool {
-        lock.lock()
-        defer { lock.unlock() }
-        return imageRequested
-    }
+    var lastImageRequest: UInt64? { lock.withLock { imageRequestedAt } }
+    public var wasImageRequested: Bool { lastImageRequest != nil }
 
     public var wasStringRequested: Bool {
         lock.lock()
@@ -30,8 +27,8 @@ public final class ClipboardConsumptionProbe: @unchecked Sendable {
     func markImageRequested() {
         let callback: (@Sendable () -> Void)?
         lock.lock()
-        let first = !imageRequested
-        imageRequested = true
+        let first = imageRequestedAt == nil
+        imageRequestedAt = DispatchTime.now().uptimeNanoseconds
         callback = first ? onImageRequested : nil
         lock.unlock()
         callback?()

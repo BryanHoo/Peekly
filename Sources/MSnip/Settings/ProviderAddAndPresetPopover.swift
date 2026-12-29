@@ -125,14 +125,7 @@ final class ProviderAddAndPresetPopover: NSObject, NSTableViewDataSource, NSTabl
         let scroll = NSScrollView(frame: NSRect(x: 4, y: listTopY + 2, width: W - 8, height: H - listTopY - 6))
         scroll.configureOverlayScroll()
 
-        let tv = GeekClickableTableView(frame: NSRect(origin: .zero, size: scroll.contentSize))
-        tv.style = .plain
-        tv.headerView = nil; tv.backgroundColor = .clear
-        tv.intercellSpacing = NSSize(width: 0, height: 2)
-        tv.selectionHighlightStyle = .none
-        let col = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("ProvPickCol"))
-        col.width = scroll.contentSize.width
-        tv.addTableColumn(col)
+        let tv = GeekClickableTableView(in: scroll, columnID: "ProvPickCol", rowSpacing: 2)
         tv.dataSource = self; tv.delegate = self
         tv.onRowClicked = { [weak self] row in self?.commitRow(at: row) }
         scroll.documentView = tv
@@ -296,27 +289,21 @@ final class ProviderAddAndPresetPopover: NSObject, NSTableViewDataSource, NSTabl
 // MARK: - 预设渠道选择器行视图
 
 /// 服务添加 / 预设选择浮窗内的双行富选项卡片
-private final class ProviderPickerRowView: NSView {
+private final class ProviderPickerRowView: PickerRowView {
     let title: String
     let subtitle: String
     let symbol: String
     let badge: String
     let badgeColor: NSColor
     let selected: Bool
-    private var hovered = false { didSet { if oldValue != hovered { needsDisplay = true } } }
-    override var isFlipped: Bool { true }
 
     init(title: String, subtitle: String, symbol: String, badge: String, badgeColor: NSColor, selected: Bool) {
         self.title = title; self.subtitle = subtitle; self.symbol = symbol
         self.badge = badge; self.badgeColor = badgeColor; self.selected = selected
         super.init(frame: .zero)
         self.toolTip = "\(title)\n\(subtitle)"
-        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self, userInfo: nil))
     }
     @available(*, unavailable) required convenience init?(coder: NSCoder) { fatalError() }
-    override func resetCursorRects() { addCursorRect(bounds, cursor: .pointingHand) }
-    override func mouseEntered(with event: NSEvent) { hovered = true }
-    override func mouseExited(with event: NSEvent) { hovered = false }
 
     override func draw(_ dirtyRect: NSRect) {
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }

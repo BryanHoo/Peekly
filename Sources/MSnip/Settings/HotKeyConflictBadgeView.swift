@@ -54,7 +54,8 @@ extension TranslationSettingsWindow {
         prioSw.onToggle = { [weak self] on in
             guard let self else { return }
             self.onAppConfigMutated? { $0.forcePriorityHotKeys = on; if on { $0.hotKeysEnabled = true } }
-            if on && !(self.isPriorityTapActiveProvider?() ?? false) {
+            if on && !(self.isPriorityTapActiveProvider?() ?? false)
+                && !InputEventAccess.shared.applicationReplaced && !AXIsProcessTrusted() {
                 self.onOpenPermissionGuide?(.accessibility)
             }
             self.refreshShortcutsPageUI()
@@ -114,11 +115,12 @@ extension TranslationSettingsWindow {
     func retryPriorityHotKeysIfNeeded(with cfg: AppConfig, accessibilityGranted: Bool) {
         guard accessibilityGranted, cfg.hotKeysEnabled, cfg.forcePriorityHotKeys,
               !isRecordingHotKey, !shortcutAudit.liveDetective.isListening,
+              isPriorityTapSuspendedProvider?() != true,
               !(isPriorityTapActiveProvider?() ?? false) else { return }
         onReapplyHotKeys?()
     }
 
-    func syncPriorityTakeoverStatus(with cfg: AppConfig) -> Bool {
+    func syncPriorityTakeoverStatus(with cfg: AppConfig, accessibilityGranted: Bool) -> Bool {
         let active = cfg.hotKeysEnabled && cfg.forcePriorityHotKeys && (isPriorityTapActiveProvider?() ?? false)
         shortcutAudit.prioritySwitch?.isOn = cfg.forcePriorityHotKeys
         if !cfg.forcePriorityHotKeys {
@@ -129,6 +131,12 @@ extension TranslationSettingsWindow {
             shortcutAudit.priorityPermBtn?.isHidden = true
         } else if active {
             shortcutAudit.priorityStatusLabel?.setStatus(L("● 已生效"), tip: L("● 已生效 · 优先压过冲突应用与系统热键（关闭即彻底卸载）"), color: GeekTheme.emerald)
+            shortcutAudit.priorityPermBtn?.isHidden = true
+        } else if isPriorityTapSuspendedProvider?() == true || accessibilityGranted {
+            let tip = InputEventAccess.shared.applicationReplaced
+                ? L("应用文件已更换，全局热键已暂停，请重新打开 Peekly")
+                : L("优先接管已暂停，当前使用常规热键。关闭后重新开启此选项可重试。")
+            shortcutAudit.priorityStatusLabel?.setStatus(L("已暂停"), tip: tip, color: GeekTheme.amber)
             shortcutAudit.priorityPermBtn?.isHidden = true
         } else {
             shortcutAudit.priorityStatusLabel?.setStatus(L("⚠ 需要辅助功能权限"), tip: L("⚠ 需先授予「辅助功能」权限，当前自动回退常规热键"), color: GeekTheme.amber)

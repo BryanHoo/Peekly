@@ -418,6 +418,8 @@ func testToastDurationAndHistoryLimit() {
 }
 
 testPeeklyStorage()
+testInputEventSafety()
+testKeylessTranslation()
 testStorageAndExportFailures()
 testTemporaryMediaRetention()
 testTranslationCacheProvenance()

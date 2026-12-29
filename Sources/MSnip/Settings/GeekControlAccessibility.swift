@@ -545,7 +545,7 @@ extension ProviderRowCellView {
     override func isAccessibilityElement() -> Bool { true }
     override func accessibilityRole() -> NSAccessibility.Role? { .staticText }
     override func accessibilityValue() -> Any? {
-        "\(titleText), " + (isPrimary ? L("使用中") : (isReady ? L("已就绪") : L("填 Key")))
+        "\(titleText), \(badgeText)"
     }
 }
 

@@ -209,7 +209,7 @@ extension TranslationSettingsWindow {
             _ = rescanHotKeyConflicts(with: cfg)
         }
         retryPriorityHotKeysIfNeeded(with: cfg, accessibilityGranted: accessibilityGranted)
-        let priorityActive = syncPriorityTakeoverStatus(with: cfg)
+        let priorityActive = syncPriorityTakeoverStatus(with: cfg, accessibilityGranted: accessibilityGranted)
         hotKeyEnableSwitch.isOn = cfg.hotKeysEnabled
         presetPill.selectedIndex = HotKeyPreset.allCases.firstIndex(of: cfg.hotKeyPreset) ?? 0
         // 改过单项后仍以所选预设为底，只是标出「已改动」；重新选择预设会清掉单项改动

@@ -49,6 +49,7 @@ extension TextTranslateWindowController {
             ResultWindowKind.textTranslate.saveFixedFrame(f)
         }
         syncPinButton()
+        syncOutsideClickMonitor()
     }
 
     func selectMode(_ mode: TranslationTaskMode) {
@@ -221,7 +222,7 @@ extension TextTranslateWindowController {
         } else if let original = rawSourceBeforeMerge {
             setSourceTextProgrammatically(original)
         }
-        updateSourceMetaAndPlaceholder(autoResize: true)
+        updateSourceMeta(autoResize: true)
         triggerTranslation()
     }
 
@@ -232,7 +233,7 @@ extension TextTranslateWindowController {
         guard split != current else { return }
         rawSourceBeforeMerge = nil
         setSourceTextProgrammatically(split)
-        updateSourceMetaAndPlaceholder(autoResize: true)
+        updateSourceMeta(autoResize: true)
         triggerTranslation()
     }
 
@@ -250,7 +251,7 @@ extension TextTranslateWindowController {
         if let activeText = activeResultText(), activeResultSucceeded() {
             rawSourceBeforeMerge = nil
             setSourceTextProgrammatically(activeText)
-            updateSourceMetaAndPlaceholder(autoResize: true)
+            updateSourceMeta(autoResize: true)
         }
         triggerTranslationIfNonEmpty()
     }
@@ -269,7 +270,7 @@ extension TextTranslateWindowController {
         dictionaryCard.isHidden = true
         setSourceTextProgrammatically("")
         resetResultCardsText(placeholder: "")
-        updateSourceMetaAndPlaceholder(autoResize: true)
+        updateSourceMeta(autoResize: true)
         window?.makeFirstResponder(sourceTextView)
     }
 
@@ -337,6 +338,8 @@ extension TextTranslateWindowController {
         let srcLang = selectedSourceLang, dstLang = selectedTargetLang
         let mode = selectedMode, solo = soloParallelProfile
         let engID = effectiveSingleEngineID, hostWin = self.window
+        // 菜单显示可用服务，默认调度仍需告知用户跳过了哪个未就绪的服务。
+        let usesDefault = solo == nil && selectedEngineID == TranslationService.shared.settings.activeProfileID
         card.titleLabel.stringValue = solo?.displayName ?? mode.title
 
         if !forceRefresh, let hit = sessionResultCache.lookup(source: source, sourceLang: srcLang, targetLang: dstLang, mode: mode, profileID: engID, isParallel: solo != nil) {
@@ -356,7 +359,7 @@ extension TextTranslateWindowController {
             do {
                 let res = try await TranslationService.shared.translateDocument(
                     text: source, sourceOverride: srcLang, targetOverride: dstLang,
-                    mode: mode, profileOverrideID: engID, hostWindow: hostWin,
+                    mode: mode, profileOverrideID: usesDefault ? nil : engID, hostWindow: hostWin,
                     onStreamChunk: { [weak self, weak card] partial in
                         guard let self, let card, self.translationToken == token else { return }
                         card.textView.string = partial
@@ -636,7 +639,7 @@ extension TextTranslateWindowController {
         }
 
         refreshDictionaryIfEligible(for: entry.sourceText, token: token)
-        updateSourceMetaAndPlaceholder(autoResize: true)
+        updateSourceMeta(autoResize: true)
         window?.makeKey()
         for card in missingCards {
             retranslateSingleCard(card)
@@ -679,9 +682,8 @@ extension TextTranslateWindowController {
         isApplyingProgrammaticSourceEdit = false
     }
 
-    func updateSourceMetaAndPlaceholder(autoResize: Bool) {
+    func updateSourceMeta(autoResize: Bool) {
         let count = sourceTextView.string.count
-        sourcePlaceholderLabel.isHidden = (count > 0)
         sourceCountLabel.stringValue = count > 0 ? L("%@ 字", count) : ""
         relayoutContent(autoAdjustHeight: autoResize)
     }

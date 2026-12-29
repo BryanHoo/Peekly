@@ -161,6 +161,7 @@ extension TextTranslateWindowController {
         sourcePlaceholderLabel.textColor = ResultTheme.inkMuted
         sourcePlaceholderLabel.lineBreakMode = .byTruncatingTail
         sourceCard.addSubview(sourcePlaceholderLabel)
+        srcTV.textStorage?.delegate = self
         root.addSubview(sourceCard)
 
         // 原生系统词典释义卡（仅查词命中时出现）
@@ -569,7 +570,7 @@ extension TextTranslateWindowController {
             first.setBadge("✓ \(L("Apple 离线翻译")) · 42 ms", color: MSnipUITheme.success)
         }
         pasteBackBtn.isHidden = false
-        updateSourceMetaAndPlaceholder(autoResize: true)
+        updateSourceMeta(autoResize: true)
     }
 
     func debugPrepareParallelForAudit() {
@@ -595,7 +596,7 @@ extension TextTranslateWindowController {
         resultCards[1].setBadge("✓ \(TextTranslationPipeline.elapsedText(milliseconds: 1465))", color: MSnipUITheme.success)
         pasteBackBtn.isHidden = false
         updateResultCardSelectionBorder()
-        updateSourceMetaAndPlaceholder(autoResize: true)
+        updateSourceMeta(autoResize: true)
     }
     #endif
 }

@@ -239,10 +239,14 @@ enum LLMTranslator {
         return (req, format)
     }
 
-    static func applyCustomHeaders(_ rawJSON: String, to req: inout URLRequest) {
+    static func customHeaders(_ rawJSON: String) -> [String: String]? {
         let s = rawJSON.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !s.isEmpty, let d = s.data(using: .utf8),
-              let dict = try? JSONSerialization.jsonObject(with: d) as? [String: String] else { return }
+        if s.isEmpty { return [:] }
+        return try? JSONSerialization.jsonObject(with: Data(s.utf8)) as? [String: String]
+    }
+
+    static func applyCustomHeaders(_ rawJSON: String, to req: inout URLRequest) {
+        guard let dict = customHeaders(rawJSON) else { return }
         for (k, v) in dict { req.setValue(v, forHTTPHeaderField: k) }
     }
 

@@ -18,10 +18,10 @@ final class LongShotBorderView: NSView, SurfaceRefreshable {
 
     weak var editor: LongShotSession?
     var compactStatusIfNeeded = false
-    var mouseTap: CFMachPort?
+    let mouseTap = InputEventTap(.longShot)
     var hoverMonitor: Any?
     deinit {
-        if let mouseTap { CFMachPortInvalidate(mouseTap) }
+        mouseTap.stop()
         if let hoverMonitor { NSEvent.removeMonitor(hoverMonitor) }
     }
     var drag: (start: CGPoint, rect: CGRect, handle: ResizeHandle?)?

@@ -265,6 +265,13 @@ When switching from an older ad-hoc build to the Developer ID-signed release, gr
 </details>
 
 <details>
+<summary><strong>How do I use a custom LLM endpoint that doesn’t require an API key?</strong></summary>
+
+In **Settings › Services**, enter the endpoint URL and model name, then leave the API key blank. If the service shows **Untested**, click **Test & Use**. Peekly sends a fixed sample sentence to the endpoint and switches services only after receiving a valid translation. Test again after changing the URL, protocol, model, or request headers.
+
+</details>
+
+<details>
 <summary><strong>Does it go online, upload screenshots, or collect data?</strong></summary>
 
 No accounts, no analytics, and captures stay on your Mac. Network requests only happen in three cases: (1) when you actively invoke a configured cloud/LLM translation, OCR, or math endpoint (including built-in keyless Google Translate); (2) loading a pinned, integrity-checked KaTeX script from jsDelivr in the math window (nothing uploaded; falls back to offline MathML); (3) checking GitHub for the latest stable release at launch, when opening Settings, or when opening the menu bar menu after a 10-minute cooldown (ETag reuse, zero idle polling). Local logs in `~/Library/Application Support/Peekly/Logs` (~1 MB max, no screenshots/text/keys) never leave your Mac unless you click Copy Diagnostics.

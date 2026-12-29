@@ -52,6 +52,22 @@ final class AutoScroller {
         return now - pausedDuration - activePause
     }
 
+    /// 仅在实际移动光标或发送滚轮时复核，停下来等画面时不轮询权限。
+    @discardableResult
+    private func sendInput(_ onDenied: () -> Void, _ send: () -> Void) -> Bool {
+        guard InputEventAccess.shared.post(send) else {
+            stop(restoreCursor: false)
+            onDenied()
+            return false
+        }
+        return true
+    }
+
+    private static func moveCursor(to point: CGPoint) {
+        CGWarpMouseCursorPosition(point)
+        CGAssociateMouseAndMouseCursorPosition(1)
+    }
+
     func note(_ signal: ScrollAutoPilot.Signal, movementPx: Int = 0, viewportPx: Int = 0) {
         guard var pilot else { return }
         let wasConfirmed = pilot.invertedConfirmed
@@ -70,9 +86,9 @@ final class AutoScroller {
     func start(targetQuartzPoints: [CGPoint], scrollAreaQuartzRect: CGRect,
                excludedQuartzRects: @escaping () -> [CGRect] = { [] },
                windowPx: Int, pxPerUnit: Double,
-               axis: ScrollStitchAxis, towardEnd: Bool, onRequireAccessibility: () -> Void) {
+               axis: ScrollStitchAxis, towardEnd: Bool, onRequireAccessibility: @escaping () -> Void) {
         guard !isRunning, let initialPoint = targetQuartzPoints.first else { return }
-        guard AXIsProcessTrusted() else {
+        guard InputEventAccess.shared.canPost else {
             onRequireAccessibility()
             return
         }
@@ -87,8 +103,7 @@ final class AutoScroller {
         pausedSince = nil
         cursorPausedNotified = false
         if NSEvent.pressedMouseButtons == 0 {
-            CGWarpMouseCursorPosition(initialPoint)
-            CGAssociateMouseAndMouseCursorPosition(1)
+            Self.moveCursor(to: initialPoint)
             initialWarpDone = true
             warpGraceUntil = now + 0.12
         } else {
@@ -110,8 +125,7 @@ final class AutoScroller {
                 if !self.initialWarpDone {
                     if self.pausedSince == nil { self.pausedSince = now }
                     if NSEvent.pressedMouseButtons != 0 && now < self.warpGraceUntil { return }
-                    CGWarpMouseCursorPosition(initialPoint)
-                    CGAssociateMouseAndMouseCursorPosition(1)
+                    guard self.sendInput(onRequireAccessibility, { Self.moveCursor(to: initialPoint) }) else { return }
                     self.initialWarpDone = true
                     self.warpGraceUntil = now + 0.12
                     return
@@ -162,14 +176,13 @@ final class AutoScroller {
                     activeProbeIndex = probeIdx
                     if !self.userMovedCursor {
                         let nextPt = targetQuartzPoints[probeIdx]
-                        CGWarpMouseCursorPosition(nextPt)
-                        CGAssociateMouseAndMouseCursorPosition(1)
+                        guard self.sendInput(onRequireAccessibility, { Self.moveCursor(to: nextPt) }) else { return }
                         self.warpedCursorQuartz = nextPt
                     }
                 }
                 switch command {
                 case .scroll(let units):
-                    Self.post(pilot.wheelDeltas(units: units))
+                    self.sendInput(onRequireAccessibility) { Self.post(pilot.wheelDeltas(units: units)) }
                 case .wait: break
                 case .finish(let end):
                     if end == .notScrolling { self.setSavedInverted(false, axis: pilot.axis) }
@@ -205,10 +218,10 @@ final class AutoScroller {
         timer = nil
         // 仅当用户全程未自行挪动鼠标时还原光标到原按钮位置，绝不与用户抢光标
         if restoreCursor, !userMovedCursor, let saved = savedCursorQuartz, let warped = warpedCursorQuartz,
+           InputEventAccess.shared.canPost,
            let cur = CGEvent(source: nil)?.location,
            hypot(cur.x - warped.x, cur.y - warped.y) <= 18.0 {
-            CGWarpMouseCursorPosition(saved)
-            CGAssociateMouseAndMouseCursorPosition(1)
+            Self.moveCursor(to: saved)
         }
         savedCursorQuartz = nil
         warpedCursorQuartz = nil

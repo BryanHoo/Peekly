@@ -42,7 +42,7 @@ enum InputReplacementService {
         activeToken &+= 1
         let token = activeToken
 
-        guard AXIsProcessTrusted() else {
+        guard InputEventAccess.shared.canPost else {
             ToastHUD.show(
                 message: InputReplacementFailure.missingAccessibility.userMessage,
                 actionTitle: L("前往开启 ›"),

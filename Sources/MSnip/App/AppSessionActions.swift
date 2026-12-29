@@ -46,7 +46,7 @@ extension AppController {
         c.onFontSizeChanged = { [weak self] sz in self?.textTranslateFontSize = sz }
         c.showDictionaryProvider = { [weak self] in self?.config.textTranslateShowDictionary ?? true }
         c.windowPlacementProvider = { [weak self] in self?.config.textTranslatePlacement ?? .followCursor }
-        c.canEnableSelection = { [weak self] in self?.config.selectionBubbleEnabled == true && AXIsProcessTrusted() }
+        c.canEnableSelection = { [weak self] in self?.config.selectionBubbleEnabled == true && InputEventAccess.shared.canListen }
         c.textTranslateHotKeyProvider = { [weak self] in
             guard let self, self.config.hotKeysEnabled else { return nil }
             return self.config.activeCombo(for: .textTranslate)?.displayString
@@ -66,7 +66,7 @@ extension AppController {
     }
 
     func syncSelectionBubble() {
-        selectionBubbleController.syncEnabled(config.selectionBubbleEnabled)
+        selectionBubbleController.syncEnabled(config.selectionBubbleEnabled && !InputEventAccess.shared.applicationReplaced)
         textTranslateSlot.loaded?.refreshSelectionAvailability()
     }
 
@@ -106,20 +106,16 @@ extension AppController {
 
     func makePermissionGuide() -> PermissionGuideController {
         let g = PermissionGuideController()
-        g.onPermissionChanged = { [weak self] in
-            guard let self else { return }
-            self.hotKeyManager.apply(config: self.config)
-            self.syncSelectionBubble()
-            self.rebuildMenu()
-            self.settingsSlot.loaded?.refreshPermissionsRows()
-            self.settingsSlot.loaded?.refreshOCRAndLatexUI()
-        }
+        g.onPermissionChanged = { [weak self] in self?.refreshInputPermissions(.guide) }
         return g
     }
 
     func makeTranslationSettings() -> TranslationSettingsWindow {
         let w = TranslationSettingsWindow()
         w.appConfigProvider = { [weak self] in self?.config ?? AppConfig() }
+        w.isPriorityTapSuspendedProvider = { [weak self] in
+            InputEventAccess.shared.applicationReplaced || self?.hotKeyManager.isTapSuspended == true
+        }
         w.isPriorityTapActiveProvider = { [weak self] in self?.hotKeyManager.isPriorityTapActive ?? false }
         w.shortcutAudit.failedHotKeyActionsProvider = { [weak self] in self?.hotKeyManager.failedActions ?? [] }
         w.onReapplyHotKeys = { [weak self] in guard let self else { return }; self.hotKeyManager.apply(config: self.config) }

@@ -677,6 +677,7 @@ enum DebugSettingsSnapshot {
 
         ProviderAddAndPresetPopover.shared.showAddService(anchoredTo: anchor, onCreate: { _ in })
         render(ProviderAddAndPresetPopover.shared.debugContentView, "add-service")
+        failures += auditProviderHover()
         ProviderAddAndPresetPopover.shared.showLLMPresetPicker(anchoredTo: anchor, currentEndpoint: "", onPick: { _ in })
         render(ProviderAddAndPresetPopover.shared.debugContentView, "llm-presets")
 

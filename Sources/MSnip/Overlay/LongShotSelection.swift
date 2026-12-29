@@ -16,37 +16,38 @@ extension LongShotBorderView {
     }
 
     /// 取景框一直让滚轮直达页面。只有编辑阶段、已授权时，才接管从框内开始的左键拖动。
-    func beginEditing(canIntercept: Bool = AXIsProcessTrusted()) {
+    func beginEditing(canIntercept: Bool = true) {
         let mask = [CGEventType.leftMouseDown, .leftMouseDragged, .leftMouseUp].reduce(CGEventMask(0)) { $0 | (1 << $1.rawValue) }
-        if canIntercept, let tap = CGEvent.tapCreate(
-            tap: .cgSessionEventTap, place: .tailAppendEventTap, options: .defaultTap,
-            eventsOfInterest: mask, callback: { _, type, event, info in
-                guard let info else { return Unmanaged.passUnretained(event) }
-                let view = Unmanaged<LongShotBorderView>.fromOpaque(info).takeUnretainedValue()
-                let used = MainActor.assumeIsolated { () -> Bool in
-                    if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
-                        if let tap = view.mouseTap { CGEvent.tapEnable(tap: tap, enable: true) }
-                        return false
-                    }
-                    return view.window?.isVisible == true &&
-                        view.edit(type, at: event.unflippedLocation, shift: event.flags.contains(.maskShift))
-                }
-                return used ? nil : Unmanaged.passUnretained(event)
-            }, userInfo: Unmanaged.passUnretained(self).toOpaque()
-        ), let source = CFMachPortCreateRunLoopSource(nil, tap, 0) {
-            mouseTap = tap
-            CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
-            CGEvent.tapEnable(tap: tap, enable: true)
-        } else {
-            // 不申请辅助功能。只在指向边缘或标题时让面板接收拖动，正文保持穿透。
-            window?.acceptsMouseMovedEvents = true
-            hoverMonitor = NSEvent.addGlobalMonitorForEvents(matching: .mouseMoved) { [weak self] _ in self?.updateHitArea() }
-            updateHitArea()
+        let installed = canIntercept && mouseTap.start(mask: mask, beforeResume: { [weak self] in
+            self?.endInterruptedDrag()
+        }, onFallback: { [weak self] in
+            self?.useLocalSelection()
+        }) { [weak self] type, event in
+            guard let self, self.window?.isVisible == true else { return false }
+            return self.edit(type, at: event.unflippedLocation, shift: event.flags.contains(.maskShift))
         }
+        if !installed { useLocalSelection() }
+    }
+
+    private func endInterruptedDrag() {
+        guard let editor, let drag else { return }
+        self.drag = nil
+        if drag.rect != editor.captureLocalRect { editor.selectionChanged() }
+    }
+
+    /// 拖动期间失去监听也要结束拖动，保留当前选区并切回局部命中。
+    func useLocalSelection() {
+        mouseTap.stop()
+        guard hoverMonitor == nil else { return }
+        endInterruptedDrag()
+        guard editor != nil else { return }
+        window?.acceptsMouseMovedEvents = true
+        hoverMonitor = NSEvent.addGlobalMonitorForEvents(matching: .mouseMoved) { [weak self] _ in self?.updateHitArea() }
+        updateHitArea()
     }
 
     func endEditingSelection() {
-        if let mouseTap { CFMachPortInvalidate(mouseTap); self.mouseTap = nil }
+        mouseTap.stop()
         if let hoverMonitor { NSEvent.removeMonitor(hoverMonitor); self.hoverMonitor = nil }
         editor = nil
         drag = nil
@@ -109,7 +110,7 @@ extension LongShotBorderView {
         if type == .leftMouseUp {
             self.drag = nil
             if box != rect { editor.selectionChanged() }
-            if mouseTap == nil { updateHitArea() }
+            if !mouseTap.isActive { updateHitArea() }
         }
         return true
     }

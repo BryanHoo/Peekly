@@ -10,18 +10,18 @@ import Foundation
 @MainActor
 public final class EditorPasteMonitor {
     /// 合成粘贴事件的唯一签名标记，避免触发自身回调死循环
-    public static let syntheticPasteTag: Int64 = 0x4D53_4E50_5041_5354
+    public nonisolated static let syntheticPasteTag: Int64 = 0x4D53_4E50_5041_5354
 
     public var onFocusChanged: (() -> Void)?
     public var onCommandVPressed: (() -> Void)?
+    private(set) var commandVTimestamp: CGEventTimestamp = 0
     public var onOtherKeyPressed: (() -> Void)?
+    var onTapStopped: (() -> Void)?
 
     private var observedPID: pid_t = 0
     private var axObserver: AXObserver?
     private var axAppElement: AXUIElement?
-    private var eventTap: CFMachPort?
-    private var eventTapSource: CFRunLoopSource?
-    private var isTapActive = false
+    private let keyTap = InputEventTap(.editor)
 
     public init() {}
 
@@ -32,22 +32,16 @@ public final class EditorPasteMonitor {
             }
             CFRunLoopRemoveSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(obs), .commonModes)
         }
-        if let tap = eventTap {
-            CGEvent.tapEnable(tap: tap, enable: false)
-            CFMachPortInvalidate(tap)
-        }
-        if let src = eventTapSource {
-            CFRunLoopRemoveSource(CFRunLoopGetMain(), src, .commonModes)
-        }
+        keyTap.stop()
     }
 
     /// 启动对指定编辑器进程的按需焦点监听与 `⌘V` 被动感应（未授权辅助功能时静默跳过）
     public func start(forPID pid: pid_t) {
-        guard AXIsProcessTrusted(), pid > 0 else {
+        guard InputEventAccess.shared.canListen, pid > 0 else {
             stop()
             return
         }
-        if observedPID == pid && (axObserver != nil || isTapActive) {
+        if observedPID == pid && (axObserver != nil || keyTap.isActive) {
             return
         }
         stop()
@@ -58,7 +52,6 @@ public final class EditorPasteMonitor {
 
     /// 立即彻底释放 `AXObserver`、`CFMachPort` 与 `CFRunLoopSource`（零残留、零开销）
     public func stop() {
-        isTapActive = false
         observedPID = 0
 
         if let obs = axObserver {
@@ -70,31 +63,33 @@ public final class EditorPasteMonitor {
         }
         axAppElement = nil
 
-        if let tap = eventTap {
-            CGEvent.tapEnable(tap: tap, enable: false)
-            CFMachPortInvalidate(tap)
-            eventTap = nil
-        }
-        if let src = eventTapSource {
-            CFRunLoopRemoveSource(CFRunLoopGetMain(), src, .commonModes)
-            eventTapSource = nil
-        }
+        keyTap.stop()
     }
 
     /// 使用独立事件源发送一次带标记的 `⌘V`（不受物理修饰键瞬时抬起状态影响）
     public static func postSyntheticCommandV() {
-        guard AXIsProcessTrusted() else { return }
+        _ = postSyntheticCommandKey(kVK_ANSI_V)
+    }
+
+    /// 划词、译文回填和终端补粘贴共享按键标记和权限检查。指定进程时不向其他窗口广播。
+    package static func postSyntheticCommandKey(_ key: Int, to pid: pid_t? = nil) -> Bool {
+        if let pid, pid <= 0 { return false }
         let src = CGEventSource(stateID: .privateState)
-        guard let down = CGEvent(keyboardEventSource: src, virtualKey: CGKeyCode(kVK_ANSI_V), keyDown: true),
-              let up = CGEvent(keyboardEventSource: src, virtualKey: CGKeyCode(kVK_ANSI_V), keyDown: false) else {
-            return
-        }
+        guard let down = CGEvent(keyboardEventSource: src, virtualKey: CGKeyCode(key), keyDown: true),
+              let up = CGEvent(keyboardEventSource: src, virtualKey: CGKeyCode(key), keyDown: false) else { return false }
         down.flags = .maskCommand
         up.flags = .maskCommand
         down.setIntegerValueField(.eventSourceUserData, value: syntheticPasteTag)
         up.setIntegerValueField(.eventSourceUserData, value: syntheticPasteTag)
-        down.post(tap: .cgSessionEventTap)
-        up.post(tap: .cgSessionEventTap)
+        return InputEventAccess.shared.post {
+            if let pid {
+                down.postToPid(pid)
+                up.postToPid(pid)
+            } else {
+                down.post(tap: .cgSessionEventTap)
+                up.post(tap: .cgSessionEventTap)
+            }
+        }
     }
 
     /// 判定按键是否为可能改写剪贴板的命令（仅 `⌘C` / `⌘X` 及其 `⇧/⌥` 变体，避免 `⌘S/⌘P/⌘F/⌘Z` 等高频快捷键触发剪贴板 IPC）
@@ -125,52 +120,30 @@ public final class EditorPasteMonitor {
 
     private func attachListenOnlyKeyTap() {
         let mask: CGEventMask = (1 << CGEventType.keyDown.rawValue)
-        let refcon = Unmanaged.passUnretained(self).toOpaque()
-        guard let tap = CGEvent.tapCreate(
-            tap: .cgSessionEventTap,
-            place: .headInsertEventTap,
-            options: .listenOnly,
-            eventsOfInterest: mask,
-            callback: Self.keyTapCallback,
-            userInfo: refcon
-        ) else {
-            return
+        keyTap.start(mask: mask, beforeResume: { [weak self] in
+            // 中断期间可能已经切换焦点或复制了其他内容，丢弃待补粘贴再探测。
+            self?.onFocusChanged?()
+        }, onFallback: { [weak self] in
+            self?.onTapStopped?()
+        }) { [weak self] type, event in
+            self?.handleKey(type, event)
+            return false
         }
-        guard let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0) else {
-            CFMachPortInvalidate(tap)
-            return
-        }
-        eventTap = tap
-        eventTapSource = source
-        isTapActive = true
-        CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
-        CGEvent.tapEnable(tap: tap, enable: true)
     }
 
-    private static let axObserverCallback: AXObserverCallback = { _, _, _, refcon in
+    private static let axObserverCallback: AXObserverCallback = { observer, _, _, refcon in
         guard let refcon else { return }
         let monitor = Unmanaged<EditorPasteMonitor>.fromOpaque(refcon).takeUnretainedValue()
         DispatchQueue.main.async { [weak monitor] in
-            monitor?.onFocusChanged?()
+            guard let monitor, monitor.axObserver === observer else { return }
+            monitor.onFocusChanged?()
         }
     }
 
-    private static let keyTapCallback: CGEventTapCallBack = { _, type, event, userInfo in
-        guard let userInfo else { return Unmanaged.passUnretained(event) }
-        let monitor = Unmanaged<EditorPasteMonitor>.fromOpaque(userInfo).takeUnretainedValue()
-
-        if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
-            if monitor.isTapActive, let tap = monitor.eventTap {
-                CGEvent.tapEnable(tap: tap, enable: true)
-            }
-            return Unmanaged.passUnretained(event)
-        }
-
-        guard monitor.isTapActive, type == .keyDown else {
-            return Unmanaged.passUnretained(event)
-        }
+    private func handleKey(_ type: CGEventType, _ event: CGEvent) {
+        guard type == .keyDown else { return }
         if event.getIntegerValueField(.eventSourceUserData) == EditorPasteMonitor.syntheticPasteTag {
-            return Unmanaged.passUnretained(event)
+            return
         }
 
         let keyCode = Int(event.getIntegerValueField(.keyboardEventKeycode))
@@ -179,17 +152,19 @@ public final class EditorPasteMonitor {
 
         if keyCode == kVK_ANSI_V && mods == .maskCommand {
             if !isRepeat {
-                DispatchQueue.main.async { [weak monitor] in
-                    monitor?.onCommandVPressed?()
+                // 主队列交付前目标可能已取走图片，必须以实际按键时间为准。
+                let now = DispatchTime.now().uptimeNanoseconds
+                let timestamp = event.timestamp == 0 ? now : min(event.timestamp, now)
+                keyTap.enqueueIfCurrent { [weak self] in
+                    guard let self else { return }
+                    self.commandVTimestamp = timestamp
+                    self.onCommandVPressed?()
                 }
             }
         } else if !isRepeat && EditorPasteMonitor.isClipboardMutationShortcut(keyCode: keyCode, modifiers: mods) {
             // 仅在按下 ⌘C / ⌘X 等可能改写剪贴板的快捷键时通知复核，普通打字与 ⌘S/⌘F/⌘P 等零唤醒、零 IPC
-            DispatchQueue.main.async { [weak monitor] in
-                monitor?.onOtherKeyPressed?()
-            }
+            keyTap.enqueueIfCurrent { [weak self] in self?.onOtherKeyPressed?() }
         }
-        return Unmanaged.passUnretained(event)
     }
 }
 

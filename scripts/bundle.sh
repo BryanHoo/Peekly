@@ -155,7 +155,20 @@ if [ "$BUILT_ARCHS" != "arm64" ]; then
 fi
 echo "  ✓ 已生成 arm64 二进制（最低 macOS ${MIN_MACOS}，SDK ${SDK_VER}）"
 
-strip "$FINAL_BIN" 2>/dev/null || strip -x "$FINAL_BIN" 2>/dev/null || true
+strip "$FINAL_BIN" 2>/dev/null || strip -x "$FINAL_BIN"
+# 链式修正已经记录导入绑定，可去掉普通 strip 留下的重复符号表。
+# 签名前逐项核对导入、导出和加载信息，避免把链接异常带进发布包。
+if otool -l "$FINAL_BIN" | awk '$1 == "cmd" && $2 == "LC_DYLD_CHAINED_FIXUPS" { found = 1 } END { exit !found }'; then
+    xcrun dyld_info -imports -exports "$FINAL_BIN" > "$PACK_DIR/dyld-before"
+    strip -N "$FINAL_BIN"
+    xcrun dyld_info -validate_only "$FINAL_BIN" > /dev/null
+    xcrun dyld_info -imports -exports "$FINAL_BIN" > "$PACK_DIR/dyld-after"
+    if ! cmp -s "$PACK_DIR/dyld-before" "$PACK_DIR/dyld-after"; then
+        echo "  ❌ 裁剪符号表改变了动态链接信息" >&2
+        exit 1
+    fi
+    echo "  ✓ 裁剪后已核对 dyld 的导入、导出和可加载性"
+fi
 cp "$FINAL_BIN" "$MACOS_DIR/$APP_NAME"
 rm -f "$FINAL_BIN"
 chmod +x "$MACOS_DIR/$APP_NAME"

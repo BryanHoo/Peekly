@@ -279,7 +279,10 @@ final class LongShotSession {
                                excludedQuartzRects: excludedQuartz,
                                windowPx: stitcher.viewportLengthPx, pxPerUnit: Double(scaleFactor), axis: captureAxis, towardEnd: direction.towardEnd) {
                 // 只提示不调起系统授权框：系统框会和这条提示同时出现，还可能被拼进长图
-                ToastHUD.show(message: L("开启「辅助功能」后可用自动滚动，当前可直接手动滚轮"))
+                let message = InputEventAccess.shared.applicationReplaced || AXIsProcessTrusted()
+                    ? L("自动滚动暂不可用，请手动滚动继续长截图")
+                    : L("开启「辅助功能」后可用自动滚动，当前可直接手动滚轮")
+                ToastHUD.show(message: message)
             }
             // 手动滚动时已在等画面重新对齐，本轮不会再收到首次失步通知。
             if waitingForOverlap { autoScroller.note(.lost) }

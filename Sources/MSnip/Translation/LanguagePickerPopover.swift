@@ -152,15 +152,7 @@ final class LanguagePickerPopover: NSObject, NSTableViewDataSource, NSTableViewD
         let scroll = NSScrollView(frame: NSRect(x: 6, y: 72, width: W - 12, height: H - 80))
         scroll.configureOverlayScroll()
 
-        let tv = GeekClickableTableView(frame: NSRect(origin: .zero, size: scroll.contentSize))
-        tv.style = .plain
-        tv.headerView = nil
-        tv.backgroundColor = .clear
-        tv.intercellSpacing = NSSize(width: 0, height: 1)
-        tv.selectionHighlightStyle = .none
-        let col = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("LangCol"))
-        col.width = scroll.contentSize.width
-        tv.addTableColumn(col)
+        let tv = GeekClickableTableView(in: scroll, columnID: "LangCol", rowSpacing: 1)
         tv.dataSource = self
         tv.delegate = self
         tv.onRowClicked = { [weak self] row in self?.commitRow(at: row) }
@@ -309,21 +301,15 @@ final class LanguagePickerPopover: NSObject, NSTableViewDataSource, NSTableViewD
     }
 }
 
-private final class LangRowView: NSView {
+private final class LangRowView: PickerRowView {
     let title: String; let subtitle: String?; let selected: Bool; let highlightAccent: Bool; let dark: Bool
-    private var hovered = false { didSet { if oldValue != hovered { needsDisplay = true } } }
-    override var isFlipped: Bool { true }
 
     init(title: String, subtitle: String?, selected: Bool, highlightAccent: Bool, dark: Bool) {
         self.title = title; self.subtitle = subtitle; self.selected = selected; self.highlightAccent = highlightAccent; self.dark = dark
         super.init(frame: .zero)
         self.toolTip = subtitle.map { "\($0.isEmpty ? title : "\(title) · \($0)")" } ?? title
-        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self, userInfo: nil))
     }
     @available(*, unavailable) required convenience init?(coder: NSCoder) { fatalError() }
-    override func resetCursorRects() { addCursorRect(bounds, cursor: .pointingHand) }
-    override func mouseEntered(with event: NSEvent) { hovered = true }
-    override func mouseExited(with event: NSEvent) { hovered = false }
 
     override func draw(_ dirtyRect: NSRect) {
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }

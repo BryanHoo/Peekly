@@ -3,6 +3,60 @@ import AppKit
 import MSnipCore
 
 extension DebugSettingsSnapshot {
+    private final class PickerPanel: NSPanel {
+        var pointer = NSPoint.zero
+        override var mouseLocationOutsideOfEventStream: NSPoint { pointer }
+    }
+
+    /// 只移动列表，不给各行补发鼠标进出事件。取图标左侧留白的透明度，核对实际画出的悬停底色。
+    @MainActor
+    static func auditProviderHover() -> [String] {
+        guard let root = ProviderAddAndPresetPopover.shared.debugContentView,
+              let filter = root.subviews.compactMap({ $0 as? GeekSegmentControl }).first,
+              let scroll = root.subviews.compactMap({ $0 as? NSScrollView }).first,
+              let table = scroll.documentView as? GeekClickableTableView else { return ["Picker: missing service list"] }
+        let panel = PickerPanel(contentRect: root.bounds, styleMask: .borderless, backing: .buffered, defer: false)
+        panel.contentView = root
+        defer { panel.contentView = nil }
+        filter.selectedIndex = 2
+        filter.onSelect?(2)
+        root.layoutSubtreeIfNeeded()
+        guard table.numberOfRows > 6 else { return ["Picker: missing cloud services"] }
+        func highlights() -> [Int] {
+            table.layoutSubtreeIfNeeded()
+            return (2...6).filter { row in
+                guard let cell = table.view(atColumn: 0, row: row, makeIfNecessary: true),
+                      let image = cell.bitmapImageRepForCachingDisplay(in: cell.bounds) else { return false }
+                cell.cacheDisplay(in: cell.bounds, to: image)
+                let x = Int(10 * CGFloat(image.pixelsWide) / cell.bounds.width)
+                return (image.colorAt(x: x, y: image.pixelsHigh / 2)?.alphaComponent ?? 0) > 0
+            }
+        }
+        func scrollTo(_ offset: CGFloat) {
+            scroll.contentView.scroll(to: NSPoint(x: 0, y: offset))
+            scroll.reflectScrolledClipView(scroll.contentView)
+        }
+        let r = table.rect(ofRow: 2), step = table.rect(ofRow: 3).midY - r.midY
+        panel.pointer = table.convert(NSPoint(x: r.midX, y: r.midY), to: nil)
+        guard let move = NSEvent.mouseEvent(with: .mouseMoved, location: panel.pointer, modifierFlags: [], timestamp: 0,
+            windowNumber: panel.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0) else { return ["Picker: missing mouse event"] }
+        table.mouseMoved(with: move)
+        guard highlights() == [2], table.view(atColumn: 0, row: 2, makeIfNecessary: false)?.acceptsFirstMouse(for: move) == true
+        else { return ["Picker: pointer must highlight one service and allow the first click"] }
+        scrollTo(step)
+        guard highlights() == [3] else { return ["Picker: scrolling must transfer the highlight under a stationary pointer"] }
+        panel.contentView = nil
+        panel.contentView = root
+        scrollTo(2 * step)
+        guard highlights() == [4] else { return ["Picker: hover must follow scrolling after reattaching the list"] }
+        scrollTo(0)
+        guard highlights() == [2] else { return ["Picker: scrolling back must clear stale highlights"] }
+        panel.pointer = table.convert(NSPoint(x: r.midX, y: -8), to: nil)
+        scrollTo(2 * step)
+        guard highlights().isEmpty, table.selectedRowIndexes.isEmpty else { return ["Picker: no hover behind the search area"] }
+        return []
+    }
+
     /// 与真实清单共用行视图、拖动预览和排序回调，数据全在内存里，不启动翻译或读写设置。
     @MainActor
     static func auditComparePopover(anchor: NSView, dir: URL, suffix: String) -> [String] {

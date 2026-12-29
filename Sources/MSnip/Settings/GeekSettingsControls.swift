@@ -242,6 +242,7 @@ final class GeekDropdownPill: NSView {
 /// 翻译服务列表行视图（38px 行高 + 悬停柔和底色 + 清晰「使用中 / 已就绪 / 填 Key」状态胶囊）
 final class ProviderRowCellView: NSTableCellView {
     let titleText: String
+    let badgeText: String
     let isPrimary: Bool
     let isReady: Bool
     private let isRowSelected: Bool
@@ -249,8 +250,9 @@ final class ProviderRowCellView: NSTableCellView {
     private var hovered = false { didSet { if oldValue != hovered { needsDisplay = true } } }
     override var isFlipped: Bool { true }
 
-    init(title: String, isPrimary: Bool, isReady: Bool, isSelected: Bool, dotColor: NSColor, fullTooltip: String? = nil) {
+    init(title: String, badge: String, isPrimary: Bool, isReady: Bool, isSelected: Bool, dotColor: NSColor, fullTooltip: String? = nil) {
         self.titleText = title
+        self.badgeText = badge
         self.isPrimary = isPrimary
         self.isReady = isReady
         self.isRowSelected = isSelected
@@ -276,7 +278,6 @@ final class ProviderRowCellView: NSTableCellView {
         let showBadge = bounds.width >= 186
         var titleMaxX = bounds.width - 8
         if showBadge {
-            let badgeText: String = isPrimary ? L("使用中") : (isReady ? L("已就绪") : L("填 Key"))
             let badgeBg: NSColor = isPrimary ? GeekTheme.emeraldSoft : (isReady ? GeekTheme.accentSoft : GeekTheme.pillSubtle)
             let badgeFg: NSColor = isPrimary ? GeekTheme.emerald : (isReady ? GeekTheme.accent : GeekTheme.inkMuted)
             let bw: CGFloat = 44, bh: CGFloat = 20

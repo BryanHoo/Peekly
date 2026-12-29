@@ -51,8 +51,7 @@ public final class SmartClipboardProjectionManager {
     public var isAdaptiveEnabled: Bool = true {
         didSet {
             if !isAdaptiveEnabled {
-                cancelPendingTasks(); editorMonitor.stop()
-                activeEditorPID = 0; activeEditorFocus = .indeterminate
+                detachEditor()
                 reprojectIfStillOwned(forApp: nil)
             } else if trackedBacking != nil {
                 reprojectIfStillOwned(forApp: NSWorkspace.shared.frontmostApplication)
@@ -66,6 +65,19 @@ public final class SmartClipboardProjectionManager {
         let probe: ClipboardConsumptionProbe
         let expectedCount: Int
         let priorFocus: EditorFocusClassification
+        let pressedAt: CGEventTimestamp
+
+        var imageReadDuringPaste: Bool {
+            guard let read = probe.lastImageRequest else { return false }
+            return read >= pressedAt
+        }
+
+        func canReplay(in focus: EditorFocusClassification) -> Bool {
+            // 已兑现的图片可能由系统缓存，后续粘贴不一定再问提供器取数据。
+            // 有预读时只信明确的终端焦点。按键后又取过图片时绝不补贴。
+            if focus == .terminal { return !imageReadDuringPaste }
+            return focus == .indeterminate && priorFocus != .nonTerminalInput && !probe.wasImageRequested
+        }
     }
 
     private let editorMonitor = EditorPasteMonitor()
@@ -75,8 +87,8 @@ public final class SmartClipboardProjectionManager {
     private var trackedChangeCount: Int = -1
     private var isInternalReproject = false
     private var transientBorrowDepth = 0
-    /// 借用剪贴板时被暂停的计时器，归还时恢复（撤回终端路径模式、刷新探针）
-    private var resumeAfterBorrow: (revertPID: pid_t?, refreshProbe: Bool)?
+    /// 借用期间只暂停内置终端的临时路径回落，归还时核对原来那一次投影。
+    private var resumeAfterBorrow: (changeCount: Int, revertPID: pid_t?)?
     private var lastMode: ClipboardProjectionMode = .imageOnly
     private var isForcedPathMode = false
     private var activeEditorPID: pid_t = 0
@@ -89,7 +101,6 @@ public final class SmartClipboardProjectionManager {
     private var pendingRevertWork: DispatchWorkItem?
     private var pendingRevertPID: pid_t?
     private var isRevertProbeInFlight = false
-    private var pendingProbeRefresh: DispatchWorkItem?
     private var pendingOwnershipCheck: DispatchWorkItem?
     private let focusProbeGeneration = ProbeGeneration()
     private var observerRegistered = false
@@ -123,18 +134,13 @@ public final class SmartClipboardProjectionManager {
         let mode: ClipboardProjectionMode = isEditor
             ? .imageOnly
             : ClipboardTerminalAdapter.projectionMode(forBundleID: bundleID, adaptiveEnabled: isAdaptiveEnabled)
-        let editorPID: pid_t = isEditor ? pid : 0
-        activeEditorPID = editorPID
-        activeEditorFocus = .indeterminate
-        let needsProbe = editorPID > 0 && mode == .imageOnly
-        if image != nil || mode != lastMode || (needsProbe && currentProbe == nil) {
-            writeProjection(mode: mode, transient: image == nil, attachProbe: needsProbe)
-        }
-        if editorPID > 0 { refreshEditorFocusAsync(forPID: editorPID) }
+        project((mode, isEditor ? pid : 0), newImage: image != nil)
     }
 
     public func driveEditorFocusChanged() { handleEditorFocusChanged() }
-    public func driveEditorCommandV() { handleEditorCommandVPressed() }
+    public func driveEditorCommandV(at timestamp: CGEventTimestamp = DispatchTime.now().uptimeNanoseconds) {
+        handleEditorCommandVPressed(at: timestamp)
+    }
     public func driveEditorCopyOrCut() { handleEditorOtherKeyPressed() }
 
     public func writeImage(_ cgImage: CGImage, scaleFactor: CGFloat, forceIncludePath: Bool = false) {
@@ -148,29 +154,36 @@ public final class SmartClipboardProjectionManager {
         )
         isForcedPathMode = forceIncludePath
 
-        if forceIncludePath {
-            editorMonitor.stop(); activeEditorPID = 0; activeEditorFocus = .indeterminate
-            writeProjection(mode: .terminalImageAndPath, transient: false, attachProbe: false)
-            return
-        }
+        let target = forceIncludePath
+            ? (ClipboardProjectionMode.terminalImageAndPath, pid_t(0))
+            : resolveImmediateTargetState(for: testDriver == nil ? effectiveFrontmostApp() : nil)
+        project(target, newImage: true)
+    }
 
-        let state = resolveImmediateTargetState(for: effectiveFrontmostApp())
-        activeEditorPID = state.editorPID
-        activeEditorFocus = .indeterminate
-        syncEditorMonitor(forPID: state.editorPID)
-        writeProjection(mode: state.mode, transient: false, attachProbe: state.editorPID > 0 && state.mode == .imageOnly)
-        if state.editorPID > 0 {
-            refreshEditorFocusAsync(forPID: state.editorPID)
+    /// 撤销输入权限时丢弃待补发动作，保留剪贴板承诺和原图。
+    public func stopEditorMonitoring() {
+        guard activeEditorPID > 0 else { return }
+        detachEditor()
+        // 失去焦点监听后，无法再判断何时从内置终端切回代码区。
+        guard lastMode == .terminalImageAndPath, !isForcedPathMode else { return }
+        if transientBorrowDepth > 0 {
+            lastMode = .imageOnly
+        } else if checkOwnershipOrClear() {
+            writeProjection(mode: .imageOnly, transient: true)
         }
     }
 
-    public func clearTrackedState() {
+    private func detachEditor() {
         cancelPendingTasks()
         editorMonitor.stop()
+        activeEditorPID = 0; activeEditorFocus = .indeterminate
+    }
+
+    public func clearTrackedState() {
+        detachEditor()
         trackedBacking?.releaseAll(); trackedBacking = nil
         trackedFileBox = nil; currentProbe = nil
         trackedChangeCount = -1; lastMode = .imageOnly; isForcedPathMode = false
-        activeEditorPID = 0; activeEditorFocus = .indeterminate
     }
 
     /// 供划词翻译 `⌘C` 兜底临时借用系统剪贴板：若当前剪贴板正归 MSnip 延迟截图所有，借用期间暂停失效清理，归还时无损重挂原投影（避免触发整图 PNG 同步编码）
@@ -179,36 +192,35 @@ public final class SmartClipboardProjectionManager {
         transientBorrowDepth += 1
         if owned {
             if resumeAfterBorrow == nil {
-                let revertPID = (pendingRevertWork != nil || pendingRevertPID != nil) ? (pendingRevertPID ?? activeEditorPID) : nil
-                resumeAfterBorrow = (revertPID, pendingProbeRefresh != nil)
+                resumeAfterBorrow = (trackedChangeCount, pendingRevertPID)
             }
             cancelPendingTasks()
         }
         return owned
     }
 
-    /// 只有借用前的截图确实重新写入，且仍持有剪贴板时，才能报告恢复成功。
+    /// 只有本次确实重挂了借用前的投影，且仍拥有剪贴板才返回 true。
     @discardableResult
     public func endTransientPasteboardBorrow(restoreOwnedProjection: Bool) -> Bool {
         transientBorrowDepth = max(0, transientBorrowDepth - 1)
-        guard transientBorrowDepth == 0, let resume = resumeAfterBorrow else { return false }
+        guard transientBorrowDepth == 0 else { return false }
+        let resume = resumeAfterBorrow
         resumeAfterBorrow = nil
+        guard let resume, resume.changeCount == trackedChangeCount else { return false }
         if restoreOwnedProjection, trackedBacking != nil, trackedFileBox != nil {
-            let needsProbe = !isForcedPathMode && activeEditorPID > 0 && lastMode == .imageOnly
-            writeProjection(mode: lastMode, transient: true, attachProbe: needsProbe)
+            writeProjection(mode: lastMode, transient: true)
         }
         // 借用期间暂停的计时器要接着跑：否则刚在终端粘贴过的截图会一直停在「路径」模式。
         // ⌘V 后的补粘贴只在几十毫秒内有意义，借用结束时已过期，不再恢复
         guard checkOwnershipOrClear() else { return false }
-        if let pid = resume.revertPID { scheduleOpaqueEditorRevert(expectedPID: pid) }
-        if resume.refreshProbe { handleImageConsumedInEditor() }
+        if let pid = resume.revertPID, pid == activeEditorPID { scheduleOpaqueEditorRevert(expectedPID: pid) }
         return restoreOwnedProjection
     }
 
     // MARK: - Observers & State Transitions
 
     private func registerObserversIfNeeded() {
-        guard !observerRegistered else { return }
+        guard testDriver == nil, !observerRegistered else { return }
         observerRegistered = true
 
         NSWorkspace.shared.notificationCenter.addObserver(
@@ -221,7 +233,11 @@ public final class SmartClipboardProjectionManager {
         }
 
         editorMonitor.onFocusChanged = { [weak self] in self?.handleEditorFocusChanged() }
-        editorMonitor.onCommandVPressed = { [weak self] in self?.handleEditorCommandVPressed() }
+        editorMonitor.onCommandVPressed = { [weak self] in
+            guard let self else { return }
+            self.handleEditorCommandVPressed(at: self.editorMonitor.commandVTimestamp)
+        }
+        editorMonitor.onTapStopped = { [weak self] in self?.stopEditorMonitoring() }
         editorMonitor.onOtherKeyPressed = { [weak self] in self?.handleEditorOtherKeyPressed() }
     }
 
@@ -230,16 +246,19 @@ public final class SmartClipboardProjectionManager {
         if let bid = app?.bundleIdentifier, bid == Bundle.main.bundleIdentifier { return }
 
         cancelPendingTasks()
-        let state = resolveImmediateTargetState(for: app)
+        project(resolveImmediateTargetState(for: app), newImage: false)
+    }
+
+    /// 普通应用和编辑器共用纯图片。只有主动复制新图或目标所需的格式发生变化时才改写剪贴板。
+    private func project(_ state: (mode: ClipboardProjectionMode, editorPID: pid_t), newImage: Bool) {
         activeEditorPID = state.editorPID
         activeEditorFocus = .indeterminate
         syncEditorMonitor(forPID: state.editorPID)
 
-        let needsProbe = state.editorPID > 0 && state.mode == .imageOnly
-        if state.mode != lastMode || (needsProbe && currentProbe == nil) {
-            writeProjection(mode: state.mode, transient: true, attachProbe: needsProbe)
+        if newImage || state.mode != lastMode {
+            writeProjection(mode: state.mode, transient: !newImage)
         }
-        if state.editorPID > 0 {
+        if trackedChangeCount >= 0, state.editorPID > 0 {
             refreshEditorFocusAsync(forPID: state.editorPID)
         }
     }
@@ -251,14 +270,14 @@ public final class SmartClipboardProjectionManager {
         activeEditorFocus = .indeterminate
         // 离开内置终端时必须先同步撤掉剪贴板里的临时路径，避免用户切回代码区/聊天框立刻 ⌘V 时把路径插进正文
         if lastMode == .terminalImageAndPath {
-            writeProjection(mode: .imageOnly, transient: true, attachProbe: true)
+            guard writeProjection(mode: .imageOnly, transient: true) else { return }
         }
         refreshEditorFocusAsync(forPID: activeEditorPID)
     }
 
-    private func handleEditorCommandVPressed() {
+    private func handleEditorCommandVPressed(at timestamp: CGEventTimestamp) {
         // 先确认剪贴板仍是本次截图：用户用菜单或带 ⌃ 的快捷键复制了别的内容时，不能再把旧截图路径写回剪贴板
-        guard isActiveEditorContext(pid: activeEditorPID), checkOwnershipOrClear() else { return }
+        guard isActiveEditorContext(pid: activeEditorPID) else { return }
         if lastMode == .terminalImageAndPath {
             if pendingRevertWork != nil || pendingRevertPID != nil {
                 scheduleOpaqueEditorRevert(expectedPID: activeEditorPID)
@@ -267,7 +286,7 @@ public final class SmartClipboardProjectionManager {
         }
 
         // 绝不在 ⌘V 瞬间于主线程同步调用 AX IPC，否则目标编辑器等剪贴板 Promise 时会与 MSnip 主线程形成 AB-BA 死锁
-        guard let probe = currentProbe, !probe.wasImageRequested else { return }
+        guard let probe = currentProbe else { return }
 
         let targetPID = activeEditorPID
         let expectedCount = trackedChangeCount
@@ -280,7 +299,8 @@ public final class SmartClipboardProjectionManager {
             focusProbeGeneration.advance()
         }
         pendingPasteRequest = PendingPasteRequest(
-            id: pasteID, targetPID: targetPID, probe: probe, expectedCount: expectedCount, priorFocus: priorFocus
+            id: pasteID, targetPID: targetPID, probe: probe, expectedCount: expectedCount,
+            priorFocus: priorFocus, pressedAt: timestamp
         )
 
         pendingPasteFallback = scheduleDelayed(replacing: pendingPasteFallback, after: waitSeconds) { [weak self] in
@@ -290,7 +310,7 @@ public final class SmartClipboardProjectionManager {
                   self.isActiveEditorContext(pid: targetPID),
                   self.trackedChangeCount == expectedCount,
                   self.lastMode == .imageOnly,
-                  !probe.wasImageRequested else {
+                  !req.imageReadDuringPaste else {
                 if self.pendingPasteRequest?.id == pasteID { self.pendingPasteRequest = nil }
                 return
             }
@@ -303,20 +323,16 @@ public final class SmartClipboardProjectionManager {
                 self.pendingPasteRequest = nil
                 guard self.isActiveEditorContext(pid: targetPID),
                       self.trackedChangeCount == expectedCount,
-                      self.lastMode == .imageOnly,
-                      !probe.wasImageRequested else { return }
+                      self.lastMode == .imageOnly else { return }
 
                 if liveFocus == .nonTerminalInput {
                     self.activeEditorFocus = .nonTerminalInput
                     return
                 }
-                // 先前已确认处于非终端输入框，本次复核仅因 AX 超时返回 .indeterminate 时，绝不覆写状态或补贴路径
-                if liveFocus == .indeterminate && req.priorFocus == .nonTerminalInput {
-                    return
-                }
+                guard req.canReplay(in: liveFocus) else { return }
 
                 self.activeEditorFocus = liveFocus
-                guard self.writeProjection(mode: .terminalImageAndPath, transient: true, attachProbe: false) else { return }
+                guard self.writeProjection(mode: .terminalImageAndPath, transient: true) else { return }
                 self.postSyntheticCommandV()
                 if liveFocus == .indeterminate { self.scheduleOpaqueEditorRevert(expectedPID: targetPID) }
             }
@@ -329,18 +345,6 @@ public final class SmartClipboardProjectionManager {
         pendingOwnershipCheck = scheduleDelayed(replacing: pendingOwnershipCheck, after: 0.06) { [weak self] in
             self?.pendingOwnershipCheck = nil
             _ = self?.checkOwnershipOrClear()
-        }
-    }
-
-    private func handleImageConsumedInEditor() {
-        clearPendingPasteFallback(invalidateInFlightProbe: true)
-        guard isActiveEditorContext(pid: activeEditorPID), lastMode == .imageOnly else { return }
-        let targetPID = activeEditorPID
-        pendingProbeRefresh = scheduleDelayed(replacing: pendingProbeRefresh, after: 0.30) { [weak self] in
-            guard let self else { return }
-            self.pendingProbeRefresh = nil
-            guard self.isActiveEditorContext(pid: targetPID), self.lastMode == .imageOnly else { return }
-            self.writeProjection(mode: .imageOnly, transient: true, attachProbe: true)
         }
     }
 
@@ -369,7 +373,7 @@ public final class SmartClipboardProjectionManager {
                       self.lastMode == .terminalImageAndPath else { return }
                 self.activeEditorFocus = liveFocus
                 guard liveFocus != .terminal else { return }
-                self.writeProjection(mode: .imageOnly, transient: true, attachProbe: true)
+                self.writeProjection(mode: .imageOnly, transient: true)
             }
         }
     }
@@ -389,7 +393,7 @@ public final class SmartClipboardProjectionManager {
         let bundleID = app?.bundleIdentifier
         guard isAdaptiveEnabled else { return (.imageOnly, 0) }
         if ClipboardTerminalAdapter.isEditorBundleID(bundleID), let pid = app?.processIdentifier, pid > 0 {
-            return (.imageOnly, pid)
+            return (.imageOnly, InputEventAccess.shared.canListen ? pid : 0)
         }
         return (ClipboardTerminalAdapter.projectionMode(forBundleID: bundleID, adaptiveEnabled: true), 0)
     }
@@ -400,17 +404,12 @@ public final class SmartClipboardProjectionManager {
             self.activeEditorFocus = focus
             if focus == .terminal {
                 // 若用户在异步探测完成前已于内置终端按下 ⌘V（且 PNG 未被消费），切回路径后立即补发一次合成 ⌘V，避免吞掉首次粘贴
-                let shouldReplayPaste: Bool
-                if let pending = self.pendingPasteRequest,
-                   pending.targetPID == targetPID,
-                   !pending.probe.wasImageRequested {
-                    shouldReplayPaste = true
-                    self.clearPendingPasteFallback(invalidateInFlightProbe: false)
-                } else {
-                    shouldReplayPaste = false
-                }
+                let pending = self.pendingPasteRequest
+                let shouldReplayPaste = pending?.targetPID == targetPID
+                    && pending?.expectedCount == self.trackedChangeCount && pending?.canReplay(in: focus) == true
+                self.clearPendingPasteFallback(invalidateInFlightProbe: false)
                 if self.lastMode != .terminalImageAndPath {
-                    guard self.writeProjection(mode: .terminalImageAndPath, transient: true, attachProbe: false) else { return }
+                    guard self.writeProjection(mode: .terminalImageAndPath, transient: true) else { return }
                 }
                 if shouldReplayPaste {
                     self.postSyntheticCommandV()
@@ -420,7 +419,7 @@ public final class SmartClipboardProjectionManager {
                     self.clearPendingPasteFallback(invalidateInFlightProbe: false)
                 }
                 if self.lastMode != .imageOnly {
-                    self.writeProjection(mode: .imageOnly, transient: true, attachProbe: true)
+                    self.writeProjection(mode: .imageOnly, transient: true)
                 }
             }
         }
@@ -453,13 +452,10 @@ public final class SmartClipboardProjectionManager {
     }
 
     @discardableResult
-    private func writeProjection(mode: ClipboardProjectionMode, transient: Bool, attachProbe: Bool) -> Bool {
+    private func writeProjection(mode: ClipboardProjectionMode, transient: Bool) -> Bool {
         guard let backing = trackedBacking, let box = trackedFileBox else { return false }
-        let probe: ClipboardConsumptionProbe? = attachProbe
-            ? ClipboardConsumptionProbe { [weak self] in
-                Task { @MainActor [weak self] in self?.handleImageConsumedInEditor() }
-            }
-            : nil
+        // 纯图片第一次写入时就保留探针，之后切到编辑器无需重新声明。历史工具预读只记时间。
+        let probe = mode == .imageOnly ? ClipboardConsumptionProbe() : nil
         isInternalReproject = true
         if let driver = testDriver {
             trackedChangeCount = driver.writeProjection(mode: mode, transient: transient, probe: probe)
@@ -522,7 +518,7 @@ public final class SmartClipboardProjectionManager {
         if let driver = testDriver {
             return driver.scheduleDelay(delay, action: action)
         }
-        let work = DispatchWorkItem { Task { @MainActor in action() } }
+        let work = DispatchWorkItem { MainActor.assumeIsolated { action() } }
         DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
         return work
     }
@@ -553,7 +549,6 @@ public final class SmartClipboardProjectionManager {
         pendingPasteRequest = nil
         pendingRevertWork?.cancel(); pendingRevertWork = nil
         pendingRevertPID = nil
-        pendingProbeRefresh?.cancel(); pendingProbeRefresh = nil
         pendingOwnershipCheck?.cancel(); pendingOwnershipCheck = nil
     }
 }

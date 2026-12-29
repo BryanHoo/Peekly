@@ -1,22 +1,33 @@
+import CryptoKit
 import Foundation
 
 /// 单个翻译服务实例配置档案（可同时配置多个大模型与云翻译实例并一键切换）
 public struct TranslationProviderProfile: Codable, Identifiable, Equatable, Sendable {
-    public var id: UUID
+    public var id: UUID { didSet { if id != oldValue { keylessVerification = nil } } }
     public var name: String
-    public var kind: TranslationProviderKind
+    public var kind: TranslationProviderKind { didSet { if kind != oldValue { keylessVerification = nil } } }
     public var isEnabled: Bool
-    public var endpoint: String
-    public var apiKey: String
-    public var appIdOrSecretId: String
-    public var model: String
+    public var endpoint: String { didSet { if endpoint != oldValue { keylessVerification = nil } } }
+    public var apiKey: String { didSet { if apiKey != oldValue { keylessVerification = nil } } }
+    public var appIdOrSecretId: String { didSet { if appIdOrSecretId != oldValue { keylessVerification = nil } } }
+    public var model: String { didSet { if model != oldValue { keylessVerification = nil } } }
     public var systemPrompt: String
-    public var customHeadersJSON: String
+    public var customHeadersJSON: String { didSet { if customHeadersJSON != oldValue { keylessVerification = nil } } }
     public var customBodyTemplate: String
     public var customResponsePath: String
     /// 上次从 `/v1/models` 拉到的模型 ID 及当时的接口地址：设置里点下拉直接选，不用每次重新拉取；接口地址改了就不再显示
     public var fetchedModels: [String]
     public var fetchedModelsEndpoint: String
+
+    // 只保存试译时的配置摘要，读取文件时也要核对。钥匙串读取失败只属于本次加载。
+    private var keylessVerification: Data?
+    fileprivate var keyReadFailed = false
+
+    private enum CodingKeys: String, CodingKey {
+        case id, name, kind, isEnabled, endpoint, apiKey, appIdOrSecretId, model, systemPrompt
+        case customHeadersJSON, customBodyTemplate, customResponsePath, fetchedModels, fetchedModelsEndpoint
+        case keylessVerification
+    }
 
     public init(
         id: UUID = UUID(),
@@ -82,6 +93,35 @@ public struct TranslationProviderProfile: Codable, Identifiable, Equatable, Send
         self.customResponsePath = text(.customResponsePath)
         self.fetchedModels = (try? c.decodeIfPresent([String].self, forKey: .fetchedModels)) ?? []
         self.fetchedModelsEndpoint = text(.fetchedModelsEndpoint)
+        if let saved = try? c.decode(Data.self, forKey: .keylessVerification),
+           apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, saved == keylessDigest {
+            keylessVerification = saved
+        }
+    }
+
+    private var keylessDigest: Data? {
+        let fields = [id.uuidString, kind.rawValue, endpoint, model, customHeadersJSON, appIdOrSecretId]
+        guard let data = try? JSONEncoder().encode(fields) else { return nil }
+        return Data(SHA256.hash(data: data))
+    }
+
+    private var validLLMEndpoint: Bool {
+        guard let url = URL(string: endpoint.trimmingCharacters(in: .whitespacesAndNewlines)), let scheme = url.scheme?.lowercased(),
+              scheme == "https" || scheme == "http", let host = url.host else { return false }
+        return !host.isEmpty
+    }
+
+    /// 已知官方服务沿用密钥校验。本地服务沿用现有免密钥规则，不需要额外试译。
+    public var supportsKeylessTest: Bool {
+        guard kind.isLLMProtocol, validLLMEndpoint, !isLocalNoKeyEndpoint else { return false }
+        guard let preset = LLMQuickPreset.match(endpoint: endpoint) else { return true }
+        return preset.group == .local
+    }
+
+    /// 仅在用户要求试译并拿到有效译文后调用。拉取模型或单纯编辑配置不能确认免密钥访问。
+    package mutating func confirmKeylessTranslation() {
+        guard configurationIssue == .needsVerification else { return }
+        keylessVerification = keylessDigest
     }
 
     /// 必填鉴权或接口参数缺项（不检查 `isEnabled`；配置完备时返回 `nil`）
@@ -89,6 +129,11 @@ public struct TranslationProviderProfile: Codable, Identifiable, Equatable, Send
         let ep = endpoint.trimmingCharacters(in: .whitespacesAndNewlines)
         let key = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
         let appId = appIdOrSecretId.trimmingCharacters(in: .whitespacesAndNewlines)
+        if kind.isLLMProtocol {
+            if keyReadFailed && key.isEmpty { return .keychainUnavailable }
+            if !ep.isEmpty && !validLLMEndpoint { return .invalidEndpoint }
+            if key.isEmpty && supportsKeylessTest { return keylessVerification == nil ? .needsVerification : nil }
+        }
         switch kind {
         case .appleNative, .googleFree:
             return nil
@@ -228,7 +273,10 @@ public struct TranslationProviderProfile: Codable, Identifiable, Equatable, Send
 public enum TranslationProfileUnreadyReason: Equatable, Sendable {
     case disabled
     case missingEndpoint
+    case invalidEndpoint
     case missingAPIKey
+    case needsVerification
+    case keychainUnavailable
     case missingAppID
     case missingAppIDAndKey
     case missingBodyTemplate
@@ -237,7 +285,10 @@ public enum TranslationProfileUnreadyReason: Equatable, Sendable {
         switch self {
         case .disabled:            return L("未启用")
         case .missingEndpoint:     return L("缺少接口地址")
+        case .invalidEndpoint:     return L("接口地址无效，请填写完整的 HTTP 或 HTTPS 地址")
         case .missingAPIKey:       return L("缺少 API Key")
+        case .needsVerification:   return L("尚未验证，请在「模型与服务」中测试并启用")
+        case .keychainUnavailable: return L("无法从钥匙串读取密钥，请检查访问权限")
         case .missingAppID:        return L("缺少 App ID")
         case .missingAppIDAndKey:  return L("缺少 App ID 和密钥")
         case .missingBodyTemplate: return L("缺少请求模板")
@@ -409,6 +460,13 @@ public struct TranslationSettingsConfig: Codable, Equatable, Sendable {
         }
     }
 
+    /// 只在准备提交的副本上标记。输入后又删掉或保存失败，都不能把读不到的旧密钥当成主动留空。
+    package mutating func acceptReplacementKeys() {
+        for i in profiles.indices where profiles[i].keyReadFailed && !profiles[i].apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            profiles[i].keyReadFailed = false
+        }
+    }
+
     public static let storageURL = PeeklyIdentity.supportDirectory.appendingPathComponent("translation_providers.json")
     private static let keychainPreferenceKey = "Peekly.preferKeychainStorage"
 
@@ -439,7 +497,13 @@ public struct TranslationSettingsConfig: Codable, Equatable, Sendable {
         if customURL == nil { UserDefaults.standard.set(decoded.preferKeychainStorage, forKey: Self.keychainPreferenceKey) }
         if decoded.preferKeychainStorage, let vault {
             for i in decoded.profiles.indices where decoded.profiles[i].apiKey.isEmpty {
-                if let s = vault.readSecret(account: keychainAccount(for: decoded.profiles[i].id)), !s.isEmpty { decoded.profiles[i].apiKey = s }
+                do {
+                    if let key = try vault.checkedSecret(account: keychainAccount(for: decoded.profiles[i].id)) {
+                        decoded.profiles[i].apiKey = key
+                    }
+                } catch {
+                    decoded.profiles[i].keyReadFailed = true
+                }
             }
         }
         return decoded

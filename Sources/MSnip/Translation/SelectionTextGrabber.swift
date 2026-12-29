@@ -49,7 +49,7 @@ enum SelectionTextGrabber {
         var releaseOnReturn = true
         defer { if releaseOnReturn { isBusy = false } }
         let frontApp = preferredFrontApp ?? currentExternalFrontmostApp()
-        guard AXIsProcessTrusted() else {
+        guard InputEventAccess.shared.canListen else {
             return GrabResult(text: nil, sourceApp: frontApp, needsAccessibilityHint: frontApp != nil)
         }
         if TextTranslationPipeline.isSensitiveBundleID(frontApp?.bundleIdentifier) {
@@ -110,7 +110,7 @@ enum SelectionTextGrabber {
     @discardableResult
     static func pasteBack(text: String, to targetApp: NSRunningApplication?, onCompleted: (() -> Void)? = nil) -> Bool {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, let app = targetApp, !app.isTerminated, AXIsProcessTrusted() else {
+        guard !trimmed.isEmpty, let app = targetApp, !app.isTerminated, InputEventAccess.shared.canListen else {
             return false
         }
         ClipboardAndSave.copyText(text)
@@ -128,7 +128,7 @@ enum SelectionTextGrabber {
                 let focus = await originalFocus.value
                 let current = await Task.detached(priority: .userInitiated) { SelectionAXReader.focusedElement(pid: pid) }.value
                 guard NSPasteboard.general.changeCount == count else { return }
-                guard !Task.isCancelled, currentExternalFrontmostApp()?.processIdentifier == pid,
+                guard !Task.isCancelled, InputEventAccess.shared.canListen, currentExternalFrontmostApp()?.processIdentifier == pid,
                       let focus, let current, CFEqual(focus, current) else { showManualPasteHint(); return }
                 switch command.plan {
                 case .menuPress, .menuPressThenKey:
@@ -136,7 +136,7 @@ enum SelectionTextGrabber {
                     if let item = command.menu.item, SelectionAXReader.pressMenuItem(item) { break }
                     showManualPasteHint()
                 case .keyOnly:
-                    EditorPasteMonitor.postSyntheticCommandV()
+                    if !EditorPasteMonitor.postSyntheticCommandKey(kVK_ANSI_V, to: pid) { showManualPasteHint() }
                 case .skip:
                     MSnipLog.info(.translation, "Paste back skipped synthetic ⌘V: no paste menu item and focus is not a text element")
                     showManualPasteHint()
@@ -155,7 +155,7 @@ enum SelectionTextGrabber {
     /// 选区与全选共用一次占位和快照。回填前只复核仍被选中的原文，绝不重新全选用户后来输入的内容。
     static func copyFromFocusedInput(
         board: NSPasteboard = .general,
-        sendKey: @MainActor (Int) -> Void = postSyntheticCommandKey,
+        sendKey: @MainActor (Int) -> Bool = { EditorPasteMonitor.postSyntheticCommandKey($0) },
         expectedSelection: String? = nil,
         validate: () async -> InputReplacementFailure?
     ) async -> Result<InputReplacementSnapshot, InputReplacementFailure> {
@@ -175,11 +175,11 @@ enum SelectionTextGrabber {
             await waitForPhysicalModifiersRelease()
             if let failure = await checkTarget() { return .failure(failure) }
             if whole {
-                sendKey(kVK_ANSI_A)
+                guard sendKey(kVK_ANSI_A) else { return .failure(.missingAccessibility) }
                 try? await Task.sleep(nanoseconds: 55_000_000)
                 if let failure = await checkTarget() { return .failure(failure) }
             }
-            sendKey(kVK_ANSI_C)
+            guard sendKey(kVK_ANSI_C) else { return .failure(.missingAccessibility) }
             // 复制已发出，即使上层取消也要等迟到写入并恢复；不能把慢应用的选区当成整段。
             let changed = await Task { @MainActor in
                 await waitForChange(of: board, from: snapshot.originalCount, seconds: copyWaitSeconds + lateCopyWatchSeconds)
@@ -237,7 +237,7 @@ enum SelectionTextGrabber {
               let snapshot = beginBorrow(pb) else { return CopyOutcome() }
         let before = snapshot.originalCount
         func canSend() -> Bool {
-            !Task.isCancelled && !otherCopyRequested && target.isActive && pb.changeCount == before
+            !Task.isCancelled && InputEventAccess.shared.canListen && !otherCopyRequested && target.isActive && pb.changeCount == before
                 && (expectedCount == nil || expectedCount == before)
         }
         func finish(menuPressed: Bool) -> CopyOutcome {
@@ -253,7 +253,7 @@ enum SelectionTextGrabber {
                 return finish(menuPressed: pressed && command.menu.verified)
             }
         }
-        if allowKey, canSend(), postSyntheticCommandKey(kVK_ANSI_C, to: target.processIdentifier) {
+        if allowKey, canSend(), EditorPasteMonitor.postSyntheticCommandKey(kVK_ANSI_C, to: target.processIdentifier) {
             sent = true
             if await waitForChange(of: pb, from: before, seconds: wait) {
                 return finish(menuPressed: false)
@@ -350,7 +350,8 @@ enum SelectionTextGrabber {
         _ text: String, selectAllFirst: Bool,
         validate: (_ afterSelectAll: Bool) async -> InputReplacementFailure?
     ) async -> InputReplacementFailure? {
-        guard AXIsProcessTrusted(), reserve() else { return .unreadable }
+        guard InputEventAccess.shared.canPost else { return .missingAccessibility }
+        guard reserve() else { return .unreadable }
         defer { isBusy = false }
         let pb = NSPasteboard.general
         guard let snapshot = beginBorrow(pb, copying: false) else { return .clipboardUnavailable }
@@ -361,13 +362,13 @@ enum SelectionTextGrabber {
         if let failure = await validate(false) { return failure }
         guard !Task.isCancelled, pb.changeCount == snapshot.originalCount else { return .clipboardUnavailable }
         if selectAllFirst {
-            postSyntheticCommandKey(kVK_ANSI_A)
+            guard EditorPasteMonitor.postSyntheticCommandKey(kVK_ANSI_A) else { return .missingAccessibility }
             try? await Task.sleep(nanoseconds: 55_000_000)
             if let failure = await validate(true) { return failure }
         }
         guard !Task.isCancelled, let count = snapshot.writeTranslation(text) else { return .clipboardUnavailable }
         written = count
-        EditorPasteMonitor.postSyntheticCommandV()
+        guard EditorPasteMonitor.postSyntheticCommandKey(kVK_ANSI_V) else { return .missingAccessibility }
         // 留足时间让 Electron / Chromium 异步读取；用户期间新复制的内容优先。
         try? await Task.sleep(nanoseconds: 180_000_000)
         return nil
@@ -381,29 +382,5 @@ enum SelectionTextGrabber {
             if CGEventSource.flagsState(.hidSystemState).intersection(watched).isEmpty { return }
             try? await Task.sleep(nanoseconds: 15_000_000)
         }
-    }
-
-    static func postSyntheticCommandKey(_ keyCode: Int) {
-        _ = postSyntheticCommandKey(keyCode, to: nil)
-    }
-
-    private static func postSyntheticCommandKey(_ keyCode: Int, to pid: pid_t?) -> Bool {
-        let src = CGEventSource(stateID: .privateState)
-        guard let down = CGEvent(keyboardEventSource: src, virtualKey: CGKeyCode(keyCode), keyDown: true),
-              let up = CGEvent(keyboardEventSource: src, virtualKey: CGKeyCode(keyCode), keyDown: false) else {
-            return false
-        }
-        down.flags = .maskCommand
-        up.flags = .maskCommand
-        down.setIntegerValueField(.eventSourceUserData, value: EditorPasteMonitor.syntheticPasteTag)
-        up.setIntegerValueField(.eventSourceUserData, value: EditorPasteMonitor.syntheticPasteTag)
-        if let pid {
-            down.postToPid(pid)
-            up.postToPid(pid)
-        } else {
-            down.post(tap: .cgSessionEventTap)
-            up.post(tap: .cgSessionEventTap)
-        }
-        return true
     }
 }

@@ -123,6 +123,10 @@ enum DebugSettingsPersistenceAudit {
                 fresh.refreshPermissionsRows(accessibilityGranted: true)
                 expect(retries == 1 && scans == 0 && fresh.hotKeyEnableSwitch == nil,
                        "Recover priority hotkeys without building or scanning the Shortcuts tab")
+                active = false
+                fresh.isPriorityTapSuspendedProvider = { true }
+                fresh.refreshPermissionsRows(accessibilityGranted: true)
+                expect(retries == 1 && !active, "Permission refresh must respect a suspended priority tap")
                 appConfig.hotKeysEnabled = false; appConfig.forcePriorityHotKeys = false
             case .shortcuts:
                 expect(fresh.hotKeyEnableSwitch?.isOn == false, "Direct Shortcuts entry must show the configured switch")
@@ -179,7 +183,10 @@ enum DebugSettingsPersistenceAudit {
 
         // 没打开过「模型与服务」页就在「识字与翻译」页换默认翻译引擎：服务列表还没建，不能崩溃，也不能顺带建页
         var engines = [TranslationProviderProfile.makePreset(.openAICompatible), TranslationProviderProfile.makePreset(.openAICompatible)]
-        for i in engines.indices { engines[i].isEnabled = true }
+        for i in engines.indices { engines[i].apiKey = "fixture-key" }
+        let pending = TranslationProviderProfile(name: "Custom", kind: .openAICompatible,
+            endpoint: "https://translation.example/v1", model: "test", customHeadersJSON: #"{"User-Agent":"fixture"}"#)
+        engines.append(pending)
         var pickConfig = TranslationSettingsConfig(profiles: engines)
         let picker = TranslationSettingsWindow()
         picker.persistence = SettingsPersistence(
@@ -193,11 +200,128 @@ enum DebugSettingsPersistenceAudit {
             picker.selectTranslationEngine(profileID: engines[1].id)
             expect(pickConfig.activeProfileID == engines[1].id && picker.loadedPages[.translation] == nil,
                    "Picking the default engine before opening Models must save it without building that tab")
+            picker.selectTranslationEngine(profileID: pending.id)
             picker.switchTab(.translation)
             expect(picker.tableView?.selectedRow == 1, "Models must show the engine picked on the OCR tab")
+            picker.tableView.selectRowIndexes(IndexSet(integer: 2), byExtendingSelection: false)
+            picker.onSetAsPrimaryClicked()
+            expect(picker.setDefaultBtn.isHidden && !picker.setDefaultBtn.isEnabled && picker.testBtn.title == L("测试并启用")
+                   && pickConfig.activeProfileID == engines[1].id, "An unverified service must not have a shortcut to activation")
+            let success = (ok: true, message: "OK")
+            picker.finishProfileTest((false, "HTTP 401"), tested: pending)
+            expect(pickConfig.activeProfileID == engines[1].id && !pickConfig.profiles[2].isConfiguredReady,
+                   "A failed test must keep the previous service")
+            picker.modelField.stringValue = "other"
+            picker.finishProfileTest(success, tested: pending)
+            expect(picker.draft.profiles[2].model == "other" && !picker.draft.profiles[2].isConfiguredReady,
+                   "Ignore a late result for a different model, even before editing ends")
+            picker.modelField.stringValue = pending.model
+            picker.commitCurrentFormEdits()
+            let save = picker.persistence.saveTranslation
+            picker.persistence.saveTranslation = { _ in false }
+            picker.finishProfileTest(success, tested: pending)
+            picker.persistence.saveTranslation = save
+            picker.flushActiveSettingsPage()
+            expect(picker.draft == pickConfig && pickConfig.activeProfileID == engines[1].id && !pickConfig.profiles[2].isConfiguredReady,
+                   "A failed save must not leave a pending activation in the draft")
+            picker.finishProfileTest(success, tested: pending)
+            expect(pickConfig.resolvedActiveProfile?.id == pending.id && !picker.setDefaultBtn.isHidden
+                   && picker.testBtn.title == L("测试连接"), "Successful keyless activation must match actual dispatch")
+            picker.extraField2.stringValue = "{}"
+            picker.controlTextDidChange(Notification(name: NSText.didChangeNotification, object: picker.extraField2))
+            expect(picker.setDefaultBtn.isHidden && picker.draft.profiles[2].configurationIssue == .needsVerification,
+                   "Changing headers must immediately invalidate the keyless service")
         } else { failures.append("Missing default translation engine picker") }
         picker.windowWillClose(Notification(name: NSWindow.willCloseNotification, object: picker.window))
-        return failures + auditTranslationSwitch()
+        return failures + auditTranslationSwitch() + auditTranslationComposition() + auditTranslationOutsideClicks()
+    }
+
+    /// 直接走 AppKit 的组字、取消和上屏流程，不切换系统输入法或发送按键。
+    private static func auditTranslationComposition() -> [String] {
+        let controller = TextTranslateWindowController()
+        controller.isPinned = false
+        controller.ensureWindowCreated()
+        guard let panel = controller.window, let editor = controller.sourceTextView,
+              let hint = controller.sourcePlaceholderLabel else { return ["无法创建翻译原文框"] }
+        defer { panel.close() }
+        controller.clearInput()
+        let selection = NSRange(location: NSNotFound, length: 0)
+        guard !hint.isHidden else { return ["空原文框应显示输入提示"] }
+        editor.setMarkedText("n", selectedRange: NSRange(location: 1, length: 0), replacementRange: selection)
+        guard editor.hasMarkedText(), hint.isHidden else { return ["拼音首字母与输入提示重叠"] }
+        editor.setMarkedText("nihao", selectedRange: NSRange(location: 5, length: 0), replacementRange: selection)
+        guard hint.isHidden, controller.sourceCountLabel.stringValue.isEmpty else { return ["组字时应隐藏提示，暂不计字"] }
+        editor.setMarkedText("", selectedRange: .init(location: 0, length: 0), replacementRange: selection)
+        guard editor.string.isEmpty, !hint.isHidden else { return ["取消组字后未恢复输入提示"] }
+        editor.setMarkedText("ni", selectedRange: NSRange(location: 2, length: 0), replacementRange: selection)
+        editor.insertText("你", replacementRange: selection)
+        guard hint.isHidden, editor.string == "你", !editor.hasMarkedText(),
+              !controller.sourceCountLabel.stringValue.isEmpty else { return ["选词上屏后原文或字数异常"] }
+        editor.deleteBackward(nil)
+        guard editor.string.isEmpty, !hint.isHidden else { return ["删除最后一个字后未恢复输入提示"] }
+        return []
+    }
+
+    /// 不发送桌面鼠标事件。应用从未获得焦点时，不能依赖任何失焦通知。
+    private static func auditTranslationOutsideClicks() -> [String] {
+        for sentence in [false, true] {
+            let translation = TextTranslateWindowController()
+            if sentence { translation.debugPrepareParallelForAudit() }
+            else { translation.debugPrepareForAudit() }
+            guard let panel = translation.window else { return ["Missing click fixture"] }
+            let windowID = CGWindowID(panel.windowNumber)
+            // isVisible 可以比 WindowServer 先变成 false。只查询本次测试的透明窗口。
+            func isOnScreen() -> Bool? {
+                guard let rows = CGWindowListCopyWindowInfo(.optionIncludingWindow, windowID) as? [[String: Any]] else { return nil }
+                return rows.first?[kCGWindowIsOnscreen as String] as? Bool == true
+            }
+            var click: ((TimeInterval) -> Void)?
+            var closes = 0, watches = 0
+            var hiddenAtRemoval = false
+            translation.observeExternalClicks = { handler in
+                watches += 1
+                click = handler
+                return {
+                    hiddenAtRemoval = !panel.isVisible && isOnScreen() == false
+                    watches -= 1
+                    click = nil
+                }
+            }
+            translation.onWindowClosed = { closes += 1 }
+            translation.isPinned = false
+            translation.applyWindowLevelAndPin()
+            panel.alphaValue = 0
+            panel.ignoresMouseEvents = true
+            panel.orderFront(nil)
+            CATransaction.flush()
+            defer { if panel.isVisible { panel.close() } }
+            guard isOnScreen() == true else { return ["Translation missing from WindowServer before outside click"] }
+            translation.syncOutsideClickMonitor()
+            guard let first = click, watches == 1 else { return ["Missing outside click monitor"] }
+            translation.isPinned = true
+            translation.syncOutsideClickMonitor()
+            first(ProcessInfo.processInfo.systemUptime)
+            guard panel.isVisible, watches == 0 else { return ["Pinned window still monitoring clicks"] }
+            translation.isPinned = false
+            translation.syncOutsideClickMonitor()
+            translation.syncOutsideClickMonitor()
+            guard let current = click, watches == 1 else { return ["Duplicate or missing click monitor"] }
+            first(ProcessInfo.processInfo.systemUptime)
+            current(0)
+            translation.isSuppressingAutoClose = true
+            current(ProcessInfo.processInfo.systemUptime)
+            translation.isSuppressingAutoClose = false
+            guard panel.isVisible, closes == 0 else { return ["Stale or suppressed click dismissed translation"] }
+            if sentence { translation.scheduleStreamingRelayout() }
+            current(ProcessInfo.processInfo.systemUptime)
+            guard closes == 1, !panel.isVisible, translation.window == nil, watches == 0, click == nil else {
+                return ["First outside click must immediately close the inactive panel and remove its monitor"]
+            }
+            guard hiddenAtRemoval else { return ["Translation must be off screen before removing the click monitor"] }
+            current(ProcessInfo.processInfo.systemUptime)
+            guard closes == 1 else { return ["Late outside click closed the same panel twice"] }
+        }
+        return []
     }
 
     /// 划词浮窗可能没收到单独的失焦事件。流式翻译中第一次切到外部应用就应该关闭。

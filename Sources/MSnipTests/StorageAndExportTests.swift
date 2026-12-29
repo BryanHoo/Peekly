@@ -126,6 +126,17 @@ func testStorageAndExportFailures() {
     let original = try? Data(contentsOf: url)
     vault.readUnavailable = true
     var changed = TranslationSettingsConfig.load(from: url, secretStore: vault)
+    var unreadable = changed.profiles[0]
+    unreadable.endpoint = "https://translation.example/v1"
+    unreadable.apiKey = "not-saved"
+    unreadable.apiKey = ""
+    unreadable.confirmKeylessTranslation()
+    check(unreadable.configurationIssue == .keychainUnavailable, "钥匙串拒绝读取时不能把空字段当成免密钥配置")
+    var replaced = TranslationSettingsConfig(profiles: [unreadable])
+    replaced.profiles[0].apiKey = "replacement"
+    replaced.acceptReplacementKeys()
+    replaced.profiles[0].apiKey = ""
+    check(replaced.profiles[0].configurationIssue == .needsVerification, "换新密钥保存成功后可再主动清空")
     var leaving = changed
     leaving.preferKeychainStorage = false
     check(!leaving.save(to: url, secretStore: vault, previous: changed) && (try? Data(contentsOf: url)) == original,

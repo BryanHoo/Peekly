@@ -146,7 +146,7 @@ extension TranslationSettingsWindow {
         case .appleNative: return L("免费离线")
         case .googleFree:  return L("免 Key")
         default:
-            if !prof.isConfiguredReady { return L("待填写密钥") }
+            if let issue = prof.configurationIssue { return issue.setupStatus ?? L("待填写密钥") }
             if prof.kind.isLLMProtocol {
                 let m = prof.model.trimmingCharacters(in: .whitespacesAndNewlines)
                 return m.isEmpty ? nil : m
@@ -159,8 +159,7 @@ extension TranslationSettingsWindow {
         guard let pill = ocrLatex.transEnginePill else { return }
         let enabled = draft.profiles.filter(\.isEnabled)
         ocrLatex.translationProfiles = enabled
-        let active = draft.activeProfileID.flatMap { aid in enabled.first { $0.id == aid } } ?? enabled.first
-        if let active {
+        if let active = draft.resolvedActiveProfile {
             pill.symbolName = translationProviderSymbol(active.kind)
             pill.customDisplayTitle = active.displayName
         } else {
@@ -170,9 +169,16 @@ extension TranslationSettingsWindow {
     }
 
     func selectTranslationEngine(profileID pickedID: UUID) {
+        guard draft.profiles.contains(where: { $0.id == pickedID && $0.unreadyReason == nil }) else { return }
         let prevOCRProf = resolvedVisionProfileID(for: .ocr)
         let prevLatexProf = resolvedVisionProfileID(for: .latex)
+        let previous = draft.activeProfileID
         draft.activeProfileID = pickedID
+        guard persistDraft() else {
+            draft.activeProfileID = previous
+            refreshSaveStatus()
+            return
+        }
         if let row = draft.profiles.firstIndex(where: { $0.id == pickedID }) {
             // 「模型与服务」页按需构建，没打开过时服务列表还不存在：只记下选中行，打开该页时按它显示
             if let table = tableView {
@@ -181,7 +187,6 @@ extension TranslationSettingsWindow {
                 selectedIndex = row
             }
         }
-        persistDraft()
         if ocrLatex.hasLoadedConfigs {
             if ocrLatex.ocrConfig.engineKind == .visionLLM {
                 clearIncompatibleVisionOverrideIfNeeded(for: .ocr, previousProfileID: prevOCRProf)
@@ -198,7 +203,7 @@ extension TranslationSettingsWindow {
     func presentTranslationEngineMenu(anchoredTo anchor: NSView) {
         let enabled = draft.profiles.filter(\.isEnabled)
         ocrLatex.translationProfiles = enabled
-        let activeID = draft.activeProfileID.flatMap { aid in enabled.first { $0.id == aid }?.id } ?? enabled.first?.id
+        let activeID = draft.resolvedActiveProfile?.id
 
         let builtins = enabled.filter { $0.kind == .appleNative || $0.kind == .googleFree }
         let llms = enabled.filter { $0.kind.isLLMProtocol }
@@ -214,7 +219,8 @@ extension TranslationSettingsWindow {
                     title: prof.displayName,
                     subtitle: translationProviderSubtitle(prof),
                     symbol: translationProviderSymbol(prof.kind),
-                    isSelected: prof.id == activeID
+                    isSelected: prof.id == activeID,
+                    isEnabled: prof.isConfiguredReady
                 ))
             }
         }

@@ -20,6 +20,7 @@ final class TranslationSettingsWindow: NSObject, NSWindowDelegate, NSTableViewDa
     var onAppConfigMutated: (((inout AppConfig) -> Void) -> Void)?
     var onPreviewPinGlow: ((CGFloat) -> Void)?
     var appConfigProvider: (() -> AppConfig)?
+    var isPriorityTapSuspendedProvider: (() -> Bool)?
     var isPriorityTapActiveProvider: (() -> Bool)?
     var onReapplyHotKeys: (() -> Void)?
     var onBeginHotKeyRecording: (() -> Void)?
@@ -387,7 +388,10 @@ final class TranslationSettingsWindow: NSObject, NSWindowDelegate, NSTableViewDa
         guard let root = window?.contentView else { return }
         let prevTab = activeTab
         let isChangingTab = (tab != prevTab)
-        if isChangingTab { loadedPages[prevTab]?.isHidden = true }
+        if isChangingTab {
+            if prevTab == .translation, loadedPages[prevTab] != nil { cancelProfileRequests() }
+            loadedPages[prevTab]?.isHidden = true
+        }
         activeTab = tab
         tabSegment.selectedIndex = tab.rawValue
         let nextPage = loadPage(tab, in: root)
@@ -414,19 +418,21 @@ final class TranslationSettingsWindow: NSObject, NSWindowDelegate, NSTableViewDa
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
         guard draft.profiles.indices.contains(row) else { return nil }
         let p = draft.profiles[row]
-        let isPrimary = (p.id == draft.activeProfileID)
+        let issue = p.configurationIssue
+        let isPrimary = p.id == draft.activeProfileID && p.isEnabled && issue == nil
         let dotColor: NSColor = !p.isEnabled
             ? GeekTheme.inkMuted
-            : (isPrimary ? GeekTheme.emerald : (p.isConfiguredReady ? GeekTheme.accent : GeekTheme.amber))
-        let stateDesc = isPrimary ? L("当前使用中") : (p.isConfiguredReady ? L("已就绪") : L("待填写密钥"))
+            : (isPrimary ? GeekTheme.emerald : (issue == nil ? GeekTheme.accent : GeekTheme.amber))
+        let badge = issue?.setupStatus ?? (isPrimary ? L("使用中") : (issue == nil ? L("已就绪") : L("填 Key")))
+        let stateDesc = issue?.setupStatus ?? (isPrimary ? L("当前使用中") : (issue == nil ? L("已就绪") : L("待填写密钥")))
         let tip = p.endpoint.isEmpty ? L("%@（%@）", p.displayName, stateDesc) : L("%@（%@）\n%@", p.displayName, stateDesc, p.endpoint)
-        return ProviderRowCellView(title: p.displayName, isPrimary: isPrimary, isReady: p.isConfiguredReady, isSelected: row == selectedIndex, dotColor: dotColor, fullTooltip: tip)
+        return ProviderRowCellView(title: p.displayName, badge: badge, isPrimary: isPrimary, isReady: issue == nil,
+                                   isSelected: row == selectedIndex, dotColor: dotColor, fullTooltip: tip)
     }
 
     func tableViewSelectionDidChange(_ notification: Notification) {
         let row = tableView.selectedRow
         guard row >= 0, row != selectedIndex, draft.profiles.indices.contains(row) else { return }
-        activeTestTask?.cancel(); activeFetchModelsTask?.cancel(); testBtn.isEnabled = true; fetchModelsBtn.isEnabled = true
         if apiKeyPlainField.currentEditor() != nil || apiKeySecureField.currentEditor() != nil {
             window?.makeFirstResponder(tableView)
         }
@@ -498,8 +504,11 @@ final class TranslationSettingsWindow: NSObject, NSWindowDelegate, NSTableViewDa
     func persistDraft(notify: Bool = true) -> Bool {
         defer { refreshSaveStatus() }
         guard draft != savedDraft else { return true }
-        guard persistence.saveTranslation(draft) else { return false }
-        savedDraft = draft
+        var next = draft
+        next.acceptReplacementKeys()
+        guard persistence.saveTranslation(next) else { return false }
+        draft = next
+        savedDraft = next
         if notify { persistence.notify() }
         return true
     }
@@ -652,7 +661,6 @@ extension TranslationSettingsWindow {
         )
 
         (endpointRow, endpointLabel, endpointField) = makeDynamicRow(label: L("接口地址"), placeholder: L("https://your-api.com（自动补全协议路径）"), mono: true, width: fw)
-        endpointField.delegate = self
 
         modelRow = GeekFlippedView(frame: NSRect(x: 0, y: 0, width: fw, height: 38))
         modelRow.autoresizingMask = [.width]
@@ -669,6 +677,9 @@ extension TranslationSettingsWindow {
 
         (extra1Row, extraLabel1, extraField1) = makeDynamicRow(label: L("提示词"), placeholder: "", mono: false, width: fw)
         (extra2Row, extraLabel2, extraField2) = makeDynamicRow(label: L("请求头"), placeholder: "", mono: true, width: fw)
+        for field in [endpointField, modelField, apiKeySecureField, apiKeyPlainField, nameField, appIdField, extraField1, extraField2] {
+            field?.delegate = self
+        }
 
         advancedToggleBtn = addDetailBtn(L("高级设置（显示名称 / 提示词 / 请求头）"), symbol: "chevron.right", style: .ghost,
                                          frame: NSRect(x: 88, y: 0, width: fw - 106, height: 28), mask: [.width], in: content) { [weak self] in

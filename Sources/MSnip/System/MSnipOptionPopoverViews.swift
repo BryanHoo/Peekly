@@ -81,8 +81,83 @@ final class GeekCustomDrawView: NSView {
     }
 }
 
+/// 服务和语言两种行沿用各自的绘制样式，悬停位置由整张表统一维护。
+class PickerRowView: NSView {
+    override var isFlipped: Bool { true }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override func resetCursorRects() { addCursorRect(bounds, cursor: .pointingHand) }
+
+    var hovered: Bool {
+        guard let table = enclosingScrollView?.documentView as? GeekClickableTableView,
+              table.hoveredRow >= 0 else { return false }
+        return table.row(for: self) == table.hoveredRow
+    }
+}
+
 final class GeekClickableTableView: NSTableView {
     var onRowClicked: ((Int) -> Void)?
+    private(set) var hoveredRow = -1
+    private var scrollObserver: NSObjectProtocol?
+
+    convenience init(in scroll: NSScrollView, columnID: String, rowSpacing: CGFloat) {
+        self.init(frame: NSRect(origin: .zero, size: scroll.contentSize))
+        style = .plain
+        headerView = nil
+        backgroundColor = .clear
+        intercellSpacing = NSSize(width: 0, height: rowSpacing)
+        selectionHighlightStyle = .none
+        let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier(columnID))
+        column.width = scroll.contentSize.width
+        addTableColumn(column)
+
+        // 滚动时旧行可能收不到 mouseExited。整张表只跟踪一个落点，惯性滚动也按当前视口重新命中。
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.inVisibleRect, .activeAlways, .mouseEnteredAndExited, .mouseMoved],
+                                       owner: self, userInfo: nil))
+        scroll.contentView.postsBoundsChangedNotifications = true
+        // NSTableView 离开窗口时会移除自身的滚动观察，使用独立的观察对象以便重新挂载。
+        scrollObserver = NotificationCenter.default.addObserver(
+            forName: NSView.boundsDidChangeNotification, object: scroll.contentView, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.refreshHover() }
+        }
+    }
+
+    deinit {
+        if let scrollObserver { NotificationCenter.default.removeObserver(scrollObserver) }
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        refreshHover()
+    }
+
+    override func reloadData() {
+        super.reloadData()
+        refreshHover()
+    }
+
+    private func refreshHover() {
+        updateHover(at: window?.mouseLocationOutsideOfEventStream)
+    }
+
+    override func mouseEntered(with event: NSEvent) { updateHover(at: event.locationInWindow) }
+    override func mouseMoved(with event: NSEvent) { updateHover(at: event.locationInWindow) }
+    override func mouseExited(with event: NSEvent) { updateHover(at: nil) }
+
+    private func updateHover(at location: NSPoint?) {
+        var next = -1
+        if let location {
+            let point = convert(location, from: nil)
+            if visibleRect.contains(point) { next = row(at: point) }
+        }
+        guard next != hoveredRow else { return }
+        let previous = hoveredRow
+        hoveredRow = next
+        for index in [previous, next] where index >= 0 && index < numberOfRows {
+            view(atColumn: 0, row: index, makeIfNecessary: false)?.needsDisplay = true
+        }
+    }
+
     override func mouseDown(with event: NSEvent) {
         let r = row(at: convert(event.locationInWindow, from: nil))
         if r >= 0 { onRowClicked?(r) }

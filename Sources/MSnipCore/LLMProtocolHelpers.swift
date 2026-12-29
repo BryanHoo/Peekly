@@ -147,18 +147,18 @@ public enum LLMProtocolHelpers {
 
     /// 判定是否为本机或私有局域网自建地址（支持无 API Key 直接就绪）
     public static func isLocalOrPrivateEndpoint(_ raw: String) -> Bool {
-        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return false }
-        let lower = trimmed.lowercased()
-        if lower.contains(":11434") { return true }
-        guard let host = URL(string: trimmed)?.host?.lowercased() else { return false }
-        if host == "localhost" || host == "127.0.0.1" || host == "::1" || host == "0.0.0.0" {
+        guard let url = URL(string: raw.trimmingCharacters(in: .whitespacesAndNewlines)), let host = url.host?.lowercased(), !host.isEmpty else { return false }
+        // 单机名访问局域网 Ollama 时保留免密钥。公网地址仅凭端口号或路径不能跳过试译。
+        if url.port == 11434 && !host.contains(".") && !host.contains(":") { return true }
+        if host == "localhost" || host == "127.0.0.1" || host == "::1" || host == "[::1]" || host == "0.0.0.0" {
             return true
         }
         if host.hasSuffix(".local") || host.hasSuffix(".lan") || host.hasSuffix(".internal") {
             return true
         }
-        let parts = host.split(separator: ".").compactMap { Int($0) }
+        let labels = host.split(separator: ".", omittingEmptySubsequences: false)
+        guard labels.count == 4 else { return false }
+        let parts = labels.compactMap { UInt8($0) }
         if parts.count == 4 {
             if parts[0] == 10 { return true }
             if parts[0] == 192 && parts[1] == 168 { return true }
@@ -534,15 +534,15 @@ public enum LLMQuickPreset: String, CaseIterable, Sendable {
         case .customOpenAI:  return Spec(group: .custom, baseURL: "", model: "", console: nil, hosts: [])
         case .deepseek:      return Spec(group: .domestic, baseURL: "https://api.deepseek.com/v1", model: "deepseek-chat", console: "https://platform.deepseek.com/api_keys", hosts: ["deepseek.com"])
         case .zhipuFree:     return Spec(group: .domestic, baseURL: "https://open.bigmodel.cn/api/paas/v4", model: "glm-4-flash", console: "https://open.bigmodel.cn/usercenter/apikeys", hosts: ["bigmodel.cn", "api.z.ai"])
-        case .qwen:          return Spec(group: .domestic, baseURL: "https://dashscope.aliyuncs.com/compatible-mode/v1", model: "qwen-turbo", console: "https://bailian.console.aliyun.com/?apiKey=1", hosts: ["dashscope", "aliyuncs.com"])
+        case .qwen:          return Spec(group: .domestic, baseURL: "https://dashscope.aliyuncs.com/compatible-mode/v1", model: "qwen-turbo", console: "https://bailian.console.aliyun.com/?apiKey=1", hosts: ["aliyuncs.com"])
         case .doubao:        return Spec(group: .domestic, baseURL: "https://ark.cn-beijing.volces.com/api/v3", model: "doubao-1-5-lite-32k-250115", console: "https://console.volcengine.com/ark/region:ark+cn-beijing/apiKey", hosts: ["volces.com"])
         case .kimi:          return Spec(group: .domestic, baseURL: "https://api.moonshot.cn/v1", model: "moonshot-v1-8k", console: "https://platform.moonshot.cn/console/api-keys", hosts: ["moonshot.cn", "moonshot.ai"])
-        case .hunyuan:       return Spec(group: .domestic, baseURL: "https://api.hunyuan.cloud.tencent.com/v1", model: "hunyuan-lite", console: "https://console.cloud.tencent.com/hunyuan/api-key", hosts: ["hunyuan"])
-        case .qianfan:       return Spec(group: .domestic, baseURL: "https://qianfan.baidubce.com/v2", model: "ernie-speed-128k", console: "https://console.bce.baidu.com/iam/#/iam/apikey/list", hosts: ["qianfan.baidubce"])
-        case .minimax:       return Spec(group: .domestic, baseURL: "https://api.minimaxi.com/v1", model: "MiniMax-Text-01", console: "https://platform.minimaxi.com/user-center/basic-information/interface-key", hosts: ["minimax"])
+        case .hunyuan:       return Spec(group: .domestic, baseURL: "https://api.hunyuan.cloud.tencent.com/v1", model: "hunyuan-lite", console: "https://console.cloud.tencent.com/hunyuan/api-key", hosts: ["hunyuan.cloud.tencent.com", "hunyuan.tencentcloudapi.com"])
+        case .qianfan:       return Spec(group: .domestic, baseURL: "https://qianfan.baidubce.com/v2", model: "ernie-speed-128k", console: "https://console.bce.baidu.com/iam/#/iam/apikey/list", hosts: ["qianfan.baidubce.com"])
+        case .minimax:       return Spec(group: .domestic, baseURL: "https://api.minimaxi.com/v1", model: "MiniMax-Text-01", console: "https://platform.minimaxi.com/user-center/basic-information/interface-key", hosts: ["minimaxi.com", "minimax.io"])
         case .spark:         return Spec(group: .domestic, baseURL: "https://spark-api-open.xf-yun.com/v1", model: "lite", console: "https://console.xfyun.cn/services/bm35", hosts: ["xf-yun.com"])
-        case .stepfun:       return Spec(group: .domestic, baseURL: "https://api.stepfun.com/v1", model: "step-2-mini", console: "https://platform.stepfun.com/interface-key", hosts: ["stepfun"])
-        case .siliconflow:   return Spec(group: .domestic, baseURL: "https://api.siliconflow.cn/v1", model: "Qwen/Qwen3-8B", console: "https://cloud.siliconflow.cn/account/ak", hosts: ["siliconflow"])
+        case .stepfun:       return Spec(group: .domestic, baseURL: "https://api.stepfun.com/v1", model: "step-2-mini", console: "https://platform.stepfun.com/interface-key", hosts: ["stepfun.com"])
+        case .siliconflow:   return Spec(group: .domestic, baseURL: "https://api.siliconflow.cn/v1", model: "Qwen/Qwen3-8B", console: "https://cloud.siliconflow.cn/account/ak", hosts: ["siliconflow.cn", "siliconflow.com"])
         case .modelscope:    return Spec(group: .domestic, baseURL: "https://api-inference.modelscope.cn/v1", model: "Qwen/Qwen2.5-72B-Instruct", console: "https://modelscope.cn/my/myaccesstoken", hosts: ["modelscope.cn"])
         case .openai:        return Spec(group: .international, baseURL: "https://api.openai.com/v1", model: "gpt-4o-mini", console: "https://platform.openai.com/api-keys", hosts: ["api.openai.com"])
         case .claude:        return Spec(group: .international, baseURL: "https://api.anthropic.com/v1", model: "claude-3-5-haiku-latest", console: "https://console.anthropic.com/settings/keys", hosts: ["anthropic.com"])
@@ -629,7 +629,13 @@ public enum LLMQuickPreset: String, CaseIterable, Sendable {
     /// 根据接口地址域名自动反查对应的官方预设（供「获取 Key ↗」与快捷模版自动回显）
     public static func match(endpoint raw: String) -> LLMQuickPreset? {
         let ep = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard !ep.isEmpty else { return nil }
-        return allCases.first { preset in preset.spec.hosts.contains { ep.contains($0) } }
+        guard let url = URL(string: ep.contains("://") ? ep : "https://" + ep),
+              var host = url.host, !host.isEmpty else { return nil }
+        if host.hasSuffix(".") { host.removeLast() }
+        // 中转站可在路径里携带官方地址。按主机名边界匹配，避免把它当成官方服务。
+        let localPort = url.port.flatMap { LLMProtocolHelpers.isLocalOrPrivateEndpoint(url.absoluteString) ? ":\($0)" : nil }
+        return allCases.first { preset in
+            preset.spec.hosts.contains { host == $0 || host.hasSuffix("." + $0) || $0 == localPort }
+        }
     }
 }
