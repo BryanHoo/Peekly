@@ -34,7 +34,7 @@
 
 适用于运行 macOS 14 或更新版本的 Apple 芯片 Mac。下载 ZIP 后解压，将 **Peekly.app** 拖入「应用程序」。[下载最新版](https://github.com/BryanHoo/Peekly/releases/latest) · [更新日志](CHANGELOG.md)
 
-Peekly 0.5.0 支持按应用开启「增强划词」，默认不主动复制选中文字。[发布说明](docs/releases/v0.5.0.md)
+Peekly 0.6.0 支持测试并启用无需 API 密钥的自定义翻译接口。[发布说明](docs/releases/v0.6.0.md)
 
 从源码安装时，先安装 Xcode 命令行工具（`xcode-select --install`），再运行以下命令。
 
