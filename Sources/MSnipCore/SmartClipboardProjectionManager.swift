@@ -82,7 +82,7 @@ public final class SmartClipboardProjectionManager {
 
     private let editorMonitor = EditorPasteMonitor()
     private weak var testDriver: ClipboardProjectionDriver?
-    private var trackedBacking: ClipboardImageBacking?
+    package private(set) var trackedBacking: ClipboardImageBacking?
     private var trackedFileBox: ClipboardFileBox?
     private var trackedChangeCount: Int = -1
     private var isInternalReproject = false

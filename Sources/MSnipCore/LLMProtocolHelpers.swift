@@ -169,6 +169,13 @@ public enum LLMProtocolHelpers {
 
     /// 清洗思考类模型（DeepSeek-R1 / Qwen3 / vLLM 等）内联输出的 `<think>...</think>`、孤立 `</think>` 及 `<thought>...</thought>` 推理块
     public static func stripThinkingTags(_ raw: String) -> String {
+        // 流式回调会反复传入累计全文。没有左尖括号时不会有标签，跳过四次不区分大小写的全文搜索。
+        if !raw.utf8.contains(0x3C) {
+            let trim = CharacterSet.whitespacesAndNewlines
+            if let first = raw.unicodeScalars.first, let last = raw.unicodeScalars.last,
+               !trim.contains(first), !trim.contains(last) { return raw }
+            return raw.trimmingCharacters(in: trim)
+        }
         var text = raw
         for (openTag, closeTag) in [("<think>", "</think>"), ("<thought>", "</thought>")] {
             var searchStart = text.startIndex

@@ -723,6 +723,28 @@ public enum TranslationLanguageCatalog {
     }
 }
 
+/// 仅供逐项独立翻译的数组接口使用。按原始 UTF-8 区分代码、空白及不同的 Unicode 表示。
+package struct TranslationLineBatch {
+    package private(set) var lines: [String] = []
+    private var indices: [Int] = []
+
+    package init?(_ original: [String]) {
+        guard original.count > 1 else { return nil }
+        var positions: [Data: Int] = [:]
+        for line in original {
+            let key = Data(line.utf8)
+            let i = positions[key] ?? lines.count
+            if i == lines.count { positions[key] = i; lines.append(line) }
+            indices.append(i)
+        }
+        if original.count == lines.count { return nil }
+    }
+
+    package func restored(_ translated: [String]) -> [String] {
+        indices.map { translated.indices.contains($0) ? translated[$0] : lines[$0] }
+    }
+}
+
 /// 只按实际返回译文的服务缓存。单引擎发生回退后，不让并行卡片把备选的译文当成主服务的结果。
 package struct TranslationSessionCache {
     private struct Request: Equatable {

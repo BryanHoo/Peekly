@@ -4,7 +4,7 @@ import Foundation
 import MSnipCore
 
 /// 检查更新与应用内一键更新：
-/// - 启动、打开设置面板、点击设置窗左上角版本号，或展开状态栏菜单且距上次检查超过 10 分钟时向 GitHub 查询最新正式版，平时常驻待机不联网；
+/// - 启动和手动检查时查询最新正式版，打开设置和菜单共用 10 分钟的静默刷新间隔；
 /// - 点击更新前若缓存已超出 30 秒，会先轻量核对一次 `releases/latest`，确保连续发版后直接下载并安装最新版本；
 /// - 安装路径可写时，直接在应用内下载当前芯片安装包，完成 SHA-256 / 签名 / 架构校验后原子替换并重启，免去手动下载与 `xattr`。
 @MainActor
@@ -89,14 +89,8 @@ final class UpdateChecker {
         }
     }
 
-    /// 打开设置面板时静默检查一次；无弹窗打扰，发现新版本后直接点亮设置窗左上角版本胶囊与菜单入口
+    /// 设置和菜单共用冷却时间，避免启动后打开设置又查一次。手动检查与安装前复核独立执行。
     func checkSilently() {
-        guard currentVersion != nil, !isInstalling else { return }
-        check(userInitiated: false)
-    }
-
-    /// 展开状态栏菜单时按冷却间隔静默刷新（复用 ETag，无更新返回 304 不占限额；离线时 60 秒内不重试）
-    func checkSilentlyFromMenu() {
         guard currentVersion != nil, !isInstalling else { return }
         let now = Date()
         if let lastAttemptAt {

@@ -119,6 +119,13 @@ public enum ToastDurationPolicy {
 ///   它只在写盘前留在内存，写完即丢，之后用到时再从 thumb 文件读。
 public final class CaptureHistoryRing: @unchecked Sendable {
     private static let ioQueue = DispatchQueue(label: "top.xy.msnip.history.io", qos: .utility)
+    // 与大图写盘分开。一次展开最多请求 24 张，限制并发，避免缺少缩略图时同时解码大量原图。
+    private static let thumbnailQueue: OperationQueue = {
+        let queue = OperationQueue()
+        queue.maxConcurrentOperationCount = 3
+        queue.qualityOfService = .userInitiated
+        return queue
+    }()
 
     private var _maxCount: Int
     public var maxCount: Int {
@@ -136,6 +143,7 @@ public final class CaptureHistoryRing: @unchecked Sendable {
     private var inFlightThumbs: [UUID: CGImage] = [:]
     /// 暂存架读过的大缩略图，暂存架闲置销毁时由 `releaseShelfThumbnailCache()` 清空
     private var thumbCache: [UUID: CGImage] = [:]
+    private var shelfGeneration: UInt = 0
     private var menuIconCache: [UUID: NSImage] = [:]
 
     public var entries: [CaptureHistoryEntry] {
@@ -213,7 +221,7 @@ public final class CaptureHistoryRing: @unchecked Sendable {
     public func prewarmMenuIconsAsync() {
         let missing: [CaptureHistoryEntry] = {
             stateLock.lock(); defer { stateLock.unlock() }
-            return _entries.filter { menuIconCache[$0.id] == nil }
+            return _entries.prefix(_maxCount).filter { menuIconCache[$0.id] == nil }
         }()
         guard !missing.isEmpty else { return }
         Self.ioQueue.async { [weak self] in
@@ -231,35 +239,37 @@ public final class CaptureHistoryRing: @unchecked Sendable {
     /// 顶部暂存架闲置销毁时释放 212×124 大卡片缩略图缓存（磁盘 thumb 文件仍在，下次悬停毫秒级重读）
     public func releaseShelfThumbnailCache() {
         stateLock.lock()
+        shelfGeneration &+= 1
         thumbCache.removeAll(keepingCapacity: false)
         stateLock.unlock()
     }
 
     @discardableResult
-    public func record(cgImage: CGImage, scaleFactor: CGFloat, date: Date = Date(), isCollage: Bool = false) -> CaptureHistoryEntry? {
-        guard cgImage.width > 0, cgImage.height > 0, maxCount > 0 else { return nil }
+    public func record(cgImage: CGImage, scaleFactor: CGFloat, date: Date = Date(), isCollage: Bool = false,
+                       clipboard: ClipboardImageBacking? = nil) -> CaptureHistoryEntry? {
+        guard cgImage.width > 0, cgImage.height > 0 else { return nil }
         let id = UUID(), normScale = max(1.0, scaleFactor)
+        // 只共享同一张原图、同一逻辑 DPI 的编码。排队期间剪贴板可能被覆盖，始终保留原图用于独立落盘。
+        let shared = clipboard?.matches(cgImage, scale: normScale) == true ? clipboard : nil
         let entry = CaptureHistoryEntry(
             id: id, createdAt: date, pixelWidth: cgImage.width, pixelHeight: cgImage.height,
             scaleFactor: normScale, fileName: "shot-\(id.uuidString).png", isCollage: isCollage
         )
 
-        let thumbCG = Self.makeThumbnailCGImage(from: cgImage)
-        let menuNS = thumbCG.flatMap { Self.makeMenuNSImage(from: $0) }
         stateLock.lock()
         guard _maxCount > 0 else { stateLock.unlock(); return nil }
         let file = DragFile(url: directoryURL.appendingPathComponent(entry.fileName))
         inFlightImages[id] = (cgImage, file)
-        if let thumbCG { inFlightThumbs[id] = thumbCG }
-        if let menuNS { menuIconCache[id] = menuNS }
         _entries.insert(entry, at: 0)
         // 入队和插入同步排序，避免清空、删除或后续截图抢先写盘。
         Self.ioQueue.async { [self] in
             defer { file.finishWriting() }
             guard stateLock.withLock({ inFlightImages[id] != nil }) else { return }
+            // 缩图随写盘任务执行。暂存架若已抢先请求，直接复用同一份缩图；菜单图标等展开时再生成。
+            let thumbCG = resolveThumbCG(for: entry)
             do {
                 try FileManager.default.createDirectory(at: directoryURL, withIntermediateDirectories: true)
-                try Self.writePNG(cgImage: cgImage, scaleFactor: normScale, to: directoryURL.appendingPathComponent(entry.fileName))
+                try Self.writePNG(cgImage: cgImage, scaleFactor: normScale, to: directoryURL.appendingPathComponent(entry.fileName), shared: shared)
                 try writeIndex(including: id)
                 // 缩略图可从原图重建，失败时仍保留截图。
                 if let thumbCG {
@@ -311,10 +321,27 @@ public final class CaptureHistoryRing: @unchecked Sendable {
         return FileManager.default.fileExists(atPath: url.path) ? url : nil
     }
 
-    /// 返回顶部暂存架清晰卡片缩略图（零阻塞优先命中内存微缓存或小尺寸 thumb 文件，绝不等待 5K 原图写盘）
+    /// 同步读取缩略图。界面通过 loadShelfThumbnail 请求，避免在主线程解码文件。
     public func shelfThumbnail(for entry: CaptureHistoryEntry) -> NSImage? {
-        guard let cg = resolveThumbCG(for: entry) else { return nil }
-        return NSImage(cgImage: cg, size: NSSize(width: CGFloat(cg.width) * 0.5, height: CGFloat(cg.height) * 0.5))
+        resolveThumbCG(for: entry).map(Self.shelfImage)
+    }
+
+    private static func shelfImage(_ cg: CGImage) -> NSImage {
+        NSImage(cgImage: cg, size: NSSize(width: CGFloat(cg.width) * 0.5, height: CGFloat(cg.height) * 0.5))
+    }
+
+    /// 命中时直接填充卡片。冷读在后台完成，回到主线程时再确认卡片所属历史仍有效。
+    @MainActor
+    package func loadShelfThumbnail(for entry: CaptureHistoryEntry, completion: @escaping @MainActor @Sendable (NSImage) -> Void) {
+        let (cached, generation) = stateLock.withLock { (thumbCache[entry.id] ?? inFlightThumbs[entry.id], shelfGeneration) }
+        if let cached { return completion(Self.shelfImage(cached)) }
+        Self.thumbnailQueue.addOperation { [weak self] in
+            guard let self, let cg = self.resolveThumbCG(for: entry, generation: generation) else { return }
+            DispatchQueue.main.async {
+                guard self.stateLock.withLock({ self.shelfGeneration == generation && self._entries.contains { $0.id == entry.id } }) else { return }
+                completion(Self.shelfImage(cg))
+            }
+        }
     }
 
     /// 返回菜单栏轻量预解码 `@2x` 位图图标（`28 × 18 pt` / `56 × 36 px`），仅在菜单展开时按需生成，不常驻 `212×124` 暂存架大缩略图
@@ -351,28 +378,46 @@ public final class CaptureHistoryRing: @unchecked Sendable {
             }
         }
         guard let srcCG, let icon = Self.makeMenuNSImage(from: srcCG) else { return nil }
-        stateLock.lock(); menuIconCache[entry.id] = icon; stateLock.unlock()
-        return icon
+        return stateLock.withLock {
+            // 后台预热期间可能已经清空历史或撤回写入失败的条目。
+            guard _entries.contains(where: { $0.id == entry.id }) else { return nil }
+            menuIconCache[entry.id] = icon
+            return icon
+        }
     }
 
-    private func resolveThumbCG(for entry: CaptureHistoryEntry) -> CGImage? {
+    private func resolveThumbCG(for entry: CaptureHistoryEntry, generation: UInt? = nil) -> CGImage? {
         stateLock.lock()
+        let current = shelfGeneration
+        if let generation, generation != current { stateLock.unlock(); return nil }
         if let cached = thumbCache[entry.id] { stateLock.unlock(); return cached }
         if let pendingThumb = inFlightThumbs[entry.id] { stateLock.unlock(); return pendingThumb }
         let pendingFull = inFlightImages[entry.id]?.image
         stateLock.unlock()
 
-        if let pendingFull, let baked = Self.makeThumbnailCGImage(from: pendingFull) {
-            stateLock.lock(); thumbCache[entry.id] = baked; stateLock.unlock()
+        if let pendingFull {
+            guard let baked = Self.makeThumbnailCGImage(from: pendingFull) else { return nil }
+            stateLock.withLock {
+                if inFlightImages[entry.id] != nil { inFlightThumbs[entry.id] = baked }
+            }
             return baked
         }
 
+        guard let decoded = readThumbCG(for: entry) else { return nil }
+        return stateLock.withLock {
+            // 解码期间暂存架可能已销毁或条目已被删除，不能让旧任务重新填满缓存。
+            guard current == shelfGeneration, _entries.contains(where: { $0.id == entry.id }) else { return nil }
+            thumbCache[entry.id] = decoded
+            return decoded
+        }
+    }
+
+    private func readThumbCG(for entry: CaptureHistoryEntry) -> CGImage? {
         let thumbURL = directoryURL.appendingPathComponent(entry.thumbFileName)
         let opts: [CFString: Any] = [kCGImageSourceShouldCache: false]
         if let src = CGImageSourceCreateWithURL(thumbURL as CFURL, opts as CFDictionary),
            let rawThumb = CGImageSourceCreateImageAtIndex(src, 0, opts as CFDictionary),
            let decoded = Self.makeAspectFillCGImage(from: rawThumb, width: max(1, rawThumb.width), height: max(1, rawThumb.height)) {
-            stateLock.lock(); thumbCache[entry.id] = decoded; stateLock.unlock()
             return decoded
         }
 
@@ -385,7 +430,6 @@ public final class CaptureHistoryRing: @unchecked Sendable {
         guard let src = CGImageSourceCreateWithURL(shotURL as CFURL, opts as CFDictionary),
               let downCG = CGImageSourceCreateThumbnailAtIndex(src, 0, downOpts as CFDictionary),
               let bakedCG = Self.makeThumbnailCGImage(from: downCG) else { return nil }
-        stateLock.lock(); thumbCache[entry.id] = bakedCG; stateLock.unlock()
         // 缩略图解码期间可能已清空历史，不能在清理任务之后重新写回。
         Self.ioQueue.async { [weak self] in
             guard self?.entries.contains(where: { $0.id == entry.id }) == true else { return }
@@ -406,6 +450,7 @@ public final class CaptureHistoryRing: @unchecked Sendable {
         let dirURL = directoryURL, idxURL = indexURL
         stateLock.lock()
         _entries.removeAll(); inFlightImages.removeAll(); inFlightThumbs.removeAll()
+        shelfGeneration &+= 1
         thumbCache.removeAll(); menuIconCache.removeAll()
         // 在释放锁前排队，确保后续新截图的写盘任务排在清理之后。
         Self.ioQueue.async {
@@ -474,8 +519,8 @@ public final class CaptureHistoryRing: @unchecked Sendable {
         return ctx.makeImage()
     }
 
-    private static func writePNG(cgImage: CGImage, scaleFactor: CGFloat, to url: URL) throws {
-        guard let data = ClipboardImagePromise.encodePNG(cgImage: cgImage, scaleFactor: scaleFactor) else {
+    private static func writePNG(cgImage: CGImage, scaleFactor: CGFloat, to url: URL, shared: ClipboardImageBacking? = nil) throws {
+        guard let data = shared?.obtainPNGData() ?? ClipboardImagePromise.encodePNG(cgImage: cgImage, scaleFactor: scaleFactor) else {
             throw CocoaError(.fileWriteUnknown)
         }
         try data.write(to: url, options: .atomic)

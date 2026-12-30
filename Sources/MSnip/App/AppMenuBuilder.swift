@@ -109,8 +109,7 @@ extension AppController {
         addMenuItem(to: menu, title: L("拼图…"), symbol: "rectangle.split.2x2", action: #selector(openCollageStudioWindow))
 
         // 最近截图（按需懒加载缩略图子菜单，避免每次配置变更/开关贴图都重复解码全部历史缩略图）
-        let histTitle = historyRing.entries.isEmpty ? L("最近截图") : L("最近截图（%@）", historyRing.entries.count)
-        let histRoot = addMenuItem(to: menu, title: histTitle, symbol: "clock")
+        let histRoot = addMenuItem(to: menu, title: L("最近截图"), symbol: "clock")
         let lazyHistoryMenu = NSMenu(); lazyHistoryMenu.autoenablesItems = false; lazyHistoryMenu.delegate = self
         histRoot.submenu = lazyHistoryMenu
         historyRootItem = histRoot; historySubmenu = lazyHistoryMenu; renderedHistoryMenuIDs = []
@@ -207,7 +206,8 @@ extension AppController {
         let screenOK = ScreenCapturer.runtimeVerifiedAccess || CGPreflightScreenCaptureAccess()
         axMenuItem?.isHidden = screenOK
         permWarnSepItem?.isHidden = screenOK
-        historyRootItem?.title = historyRing.entries.isEmpty ? L("最近截图") : L("最近截图（%@）", historyRing.entries.count)
+        let count = historyRing.entries.count
+        historyRootItem?.title = count == 0 ? L("最近截图") : L("最近截图（%@）", count)
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
@@ -225,7 +225,7 @@ extension AppController {
             if hasShelfInitialized { shelfController.setMenuTrackingPaused(true) }
             beginMenuInteractiveActivity()
             historyRing.prewarmMenuIconsAsync()
-            updateChecker.checkSilentlyFromMenu()
+            updateChecker.checkSilently()
         }
     }
 

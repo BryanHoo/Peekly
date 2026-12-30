@@ -84,6 +84,14 @@ func testMilestone3To5Features() {
     check(residentRing.residentShelfThumbnailCount == 1, "暂存架读过的缩略图应照常缓存，实际: \(residentRing.residentShelfThumbnailCount)")
     residentRing.releaseShelfThumbnailCache()
     check(residentRing.residentShelfThumbnailCount == 0, "暂存架闲置销毁后不应再留大缩略图")
+    let fresh = residentRing.record(cgImage: makeSolidFrame(width: 1920, height: 1080, r: 1, g: 0, b: 0), scaleFactor: 2)!
+    check(residentRing.shelfThumbnail(for: fresh)?.size == NSSize(width: 106, height: 62),
+          "刚登记的截图应立即提供暂存架缩略图")
+    residentRing.prewarmMenuIconsAsync()
+    residentRing.clearAll()
+    residentRing.flushPendingWrites()
+    check(residentRing.residentShelfThumbnailCount == 0 && residentRing.menuThumbnail(for: fresh) == nil
+          && residentRing.fileURL(for: fresh) == nil, "清空后后台缩图和菜单预热不能恢复已删除的历史")
     check(reloaded.entries.isEmpty, "清空历史后列表应为空")
 
     // 2b) ClipboardImagePromise 延迟剪贴板提供器：按需兑现 PNG 与 Retina 逻辑尺寸 NSImage

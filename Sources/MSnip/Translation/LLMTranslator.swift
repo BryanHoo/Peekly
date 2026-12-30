@@ -327,11 +327,13 @@ extension LLMTranslator {
                 if payload == "[DONE]" { break }
                 if let delta = format.parseDelta(payload), !delta.isEmpty {
                     full += delta
+                    // 仅支持流式协议的网关也用于整段识字，无预览回调时只在结束后清理一次。
+                    guard let onChunk else { continue }
                     let now = ProcessInfo.processInfo.systemUptime
                     if now - lastEmitAt >= 0.04 {
                         lastEmitAt = now
                         let visible = LLMProtocolHelpers.stripThinkingTags(full)
-                        if !visible.isEmpty { onChunk?(visible) }
+                        if !visible.isEmpty { onChunk(visible) }
                     }
                 } else if let d = payload.data(using: .utf8) {
                     if full.isEmpty, let fb = format.extractResponse(from: d), !fb.isEmpty { doneFallback = fb }

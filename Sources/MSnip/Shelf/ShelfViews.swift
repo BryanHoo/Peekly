@@ -36,9 +36,8 @@ final class ShelfCardView: NSView, NSDraggingSource {
     override var isFlipped: Bool { true }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
-    init(item: ShelfCardItem, thumbnail: NSImage?, title: String, subtitle: String, symbol: String?, textSnippet: String?, canOCR: Bool, isFileNonImage: Bool = false) {
-        self.item = item; self.thumbnail = thumbnail
-        self.thumbCG = thumbnail?.cgImage(forProposedRect: nil, context: nil, hints: nil)
+    init(item: ShelfCardItem, title: String, subtitle: String, symbol: String?, textSnippet: String?, canOCR: Bool, isFileNonImage: Bool = false) {
+        self.item = item
         self.titleText = title; self.subtitleText = subtitle; self.symbolName = symbol
         self.textSnippet = textSnippet; self.canOCR = canOCR; self.isFileNonImage = isFileNonImage
         super.init(frame: NSRect(origin: .zero, size: Self.cardSize))
@@ -50,7 +49,7 @@ final class ShelfCardView: NSView, NSDraggingSource {
     @available(*, unavailable) required convenience init?(coder: NSCoder) { fatalError() }
     override func resetCursorRects() { addCursorRect(bounds, cursor: .pointingHand) }
 
-    /// 视频首帧到达时只重绘当前卡片，同时更新拖拽预览，保留其它卡片的悬停与选中状态。
+    /// 缩略图到达时只重绘当前卡片，同时更新拖拽预览，保留其它卡片的悬停与选中状态。
     func updateThumbnail(_ image: NSImage) {
         thumbnail = image
         thumbCG = image.cgImage(forProposedRect: nil, context: nil, hints: nil)

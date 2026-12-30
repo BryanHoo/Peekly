@@ -3,6 +3,20 @@ import MSnipCore
 
 /// 审阅加固回归：外部触发安全降级、翻译配置逐字段/逐条容错与损坏备份、UTF-8 安全截断
 func testReviewHardening() {
+    let lines = ["Copy", "A\nB", "Copy", " Copy", "A\nB"]
+    let batch = TranslationLineBatch(lines)
+    check(batch?.lines == ["Copy", "A\nB", " Copy"], "独立翻译项按首次出现排序，保留段内换行和空白")
+    check(batch?.restored(["复制", "甲\n乙", " 复制"]) == ["复制", "甲\n乙", "复制", " 复制", "甲\n乙"], "重复项应按原位置回填")
+    check(batch?.restored(["复制"]) == ["复制", "A\nB", "复制", " Copy", "A\nB"], "服务端漏译尾项时保留相应原文")
+    check(TranslationLineBatch(["é", "e\u{301}"]) == nil && TranslationLineBatch([]) == nil, "字节不同或没有重复项时不应改写请求")
+
+    let plain = String(repeating: "页面 1 👩🏽‍💻\n", count: 512) + "结束"
+    for reply in [plain, "\u{3000}\n" + plain + "\r\n", "", " \t\n"] {
+        check(LLMProtocolHelpers.stripThinkingTags(reply) == reply.trimmingCharacters(in: .whitespacesAndNewlines),
+              "不带思考标签的流式文本应只去除首尾空白")
+    }
+    check(LLMProtocolHelpers.stripThinkingTags("<THINK>忽略</THINK> 1 < 2") == "1 < 2", "混合大小写的思考标签与正文小于号须正确区分")
+
     // 1) URL Scheme / 命令行 / IPC 等外部渠道不得触发静默全屏截图（防止无权限进程借道屏幕录制权限）
     check(MSnipLaunchCommand.fullscreen.resolvedForExternalTrigger == .capture, "外部触发的全屏截图应降级为需用户确认的交互式截图")
     check(

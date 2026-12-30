@@ -366,6 +366,7 @@ extension OverlayView {
     }
 
     func currentExportableImage(for targetRect: CGRect, plainForOCR: Bool) -> CGImage? {
+        if plainForOCR, let source = inPlaceSource(for: targetRect) { return source.image }
         let exportWMStyle: CollageWatermarkStyle = plainForOCR ? .none : activeWatermarkStyle
         let wmText = watermarkConfig.resolvedText()
         let baseImg: CGImage?
@@ -459,8 +460,7 @@ extension OverlayView {
             onFinishSilentOCR?(baked, snapshot.scaleFactor, snapshot.screen, targetRect, reviewsLongResult)
         case .recognizeLatex:  onFinishRecognizeLatex?(baked, snapshot.scaleFactor, snapshot.screen, targetRect)
         case .translateWindow:
-            let trSeed = (cachedInPlaceTranslate?.rect == targetRect && cachedInPlaceTranslate?.docCount == doc.objects.count)
-                ? cachedInPlaceTranslate?.seed : nil
+            let trSeed = inPlaceSource(for: targetRect)?.seed
             onFinishTranslateWindow?(baked, snapshot.scaleFactor, snapshot.screen, targetRect, trSeed)
         }
     }

@@ -671,8 +671,17 @@ extension ShelfPanelController {
             if let card = shelf.activeHoveredCard { card.onHoverEnd?(card) }
             if shelf.imagePreview != nil { failures.append("Preview survived hover exit") }
             ring.flushPendingWrites()
-            if ring.shelfThumbnail(for: entry) == nil || ring.residentShelfThumbnailCount == 0 {
-                failures.append("Shelf thumbnail missing before teardown")
+            // 连续销毁并重开，旧请求不得回调，新请求应从磁盘恢复并供后续卡片同步复用。
+            ring.releaseShelfThumbnailCache()
+            var stale = false, loaded: NSImage?, cached: NSImage?
+            ring.loadShelfThumbnail(for: entry) { _ in stale = true }
+            ring.releaseShelfThumbnailCache()
+            ring.loadShelfThumbnail(for: entry) { loaded = $0 }
+            let deadline = Date().addingTimeInterval(2)
+            while loaded == nil && Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.005)) }
+            ring.loadShelfThumbnail(for: entry) { cached = $0 }
+            if stale || loaded?.size != NSSize(width: 106, height: 62) || cached == nil || ring.residentShelfThumbnailCount != 1 {
+                failures.append("Shelf thumbnail invalid after teardown and reload")
             }
         } else { failures.append("Missing shelf image fixture") }
         for style in [AppSurfaceStyle.frosted, .classic, .liquidGlass] {

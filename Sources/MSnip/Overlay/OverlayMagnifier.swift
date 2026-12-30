@@ -377,9 +377,10 @@ extension OverlayView {
 
     func samplePixelAtCursor() -> (px: Int, py: Int, color: RGBAColor)? {
         guard let pt = lastMousePoint else { return nil }
-        let px = min(max(0, Int((pt.x * snapshot.scaleFactor).rounded(.down))), max(0, snapshot.sampler.width - 1))
-        let py = min(max(0, Int((pt.y * snapshot.scaleFactor).rounded(.down))), max(0, snapshot.sampler.height - 1))
-        return (px, py, snapshot.sampler.sampleSRGB(px: px, py: py))
+        let sampler = snapshot.sampler
+        let px = min(max(0, Int((pt.x * snapshot.scaleFactor).rounded(.down))), max(0, sampler.width - 1))
+        let py = min(max(0, Int((pt.y * snapshot.scaleFactor).rounded(.down))), max(0, sampler.height - 1))
+        return (px, py, sampler.sampleSRGB(px: px, py: py))
     }
 
     func formattedCoordinateAtCursor(px: Int, py: Int) -> (tag: String, text: String, copyValue: String) {
@@ -395,7 +396,9 @@ extension OverlayView {
     }
 
     private func cropMagnifierPatch(px: Int, py: Int, cols: Int, rows: Int) -> CGImage? {
-        let patchCS = snapshot.sampler.samplingColorSpace
+        // 快照在本次取样期间不变，只取一次采样器，避免每个像素都进入快照锁。
+        let sampler = snapshot.sampler
+        let patchCS = sampler.samplingColorSpace
         // 使用 bytesPerRow = 0 创建 64 字节 Metal 对齐的微型 CGContext，继承原屏 Display P3 色彩空间杜绝广色域偏灰
         guard let ctx = CGContext(
             data: nil, width: cols, height: rows, bitsPerComponent: 8, bytesPerRow: 0,
@@ -404,13 +407,13 @@ extension OverlayView {
         let base = raw.assumingMemoryBound(to: UInt8.self)
         let bpr = ctx.bytesPerRow
         let halfC = cols / 2, halfR = rows / 2
-        let wMax = snapshot.sampler.width, hMax = snapshot.sampler.height
+        let wMax = sampler.width, hMax = sampler.height
         for r in 0..<rows {
             let sy = py + (r - halfR), rowOff = r * bpr
             for c in 0..<cols {
                 let sx = px + (c - halfC), idx = rowOff + c * 4
                 if sx >= 0, sx < wMax, sy >= 0, sy < hMax {
-                    let (cr, cg, cb) = snapshot.sampler.sampleRGB(px: sx, py: sy)
+                    let (cr, cg, cb) = sampler.sampleRGB(px: sx, py: sy)
                     base[idx] = UInt8(cr); base[idx + 1] = UInt8(cg); base[idx + 2] = UInt8(cb); base[idx + 3] = 255
                 } else {
                     base[idx] = 24; base[idx + 1] = 26; base[idx + 2] = 32; base[idx + 3] = 255

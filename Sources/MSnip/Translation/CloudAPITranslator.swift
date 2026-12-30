@@ -32,10 +32,18 @@ enum CloudAPITranslator {
         profile: TranslationProviderProfile
     ) async throws -> [String] {
         guard !lines.isEmpty else { return [] }
-        let resolved = TranslationTargetLang.resolve(source: source, target: target, sampleText: lines.joined(separator: "\n")).concreteTarget
-        let prep = try buildPreparedRequest(lines: lines, source: source, target: resolved, profile: profile)
+        // 自动互译仍按完整原文判定方向。整段翻译和自定义模板依赖上下文，保持原文顺序及重复次数。
+        let resolved = target == .autoZhEn
+            ? TranslationTargetLang.resolve(source: source, target: target, sampleText: lines.joined(separator: "\n")).concreteTarget
+            : target
+        let independent = profile.kind == .microsoft || profile.kind == .tencent || profile.kind == .caiyun
+            || (profile.kind == .deepl && !profile.isLocalNoKeyEndpoint)
+        let batch = independent ? TranslationLineBatch(lines) : nil
+        let inputs = batch?.lines ?? lines
+        let prep = try buildPreparedRequest(lines: inputs, source: source, target: resolved, profile: profile)
         let (data, resp) = try await CloudRequestHelper.session.data(for: prep.request)
-        return try parseResponse(data: data, resp: resp, kind: profile.kind, prep: prep, expected: lines)
+        let result = try parseResponse(data: data, resp: resp, kind: profile.kind, prep: prep, expected: inputs)
+        return batch?.restored(result) ?? result
     }
 
     // MARK: - 同步请求构造（零 async 状态机开销）
@@ -49,7 +57,7 @@ enum CloudAPITranslator {
         let ep = profile.endpoint.trimmingCharacters(in: .whitespacesAndNewlines)
         let key = profile.apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
         let appId = profile.appIdOrSecretId.trimmingCharacters(in: .whitespacesAndNewlines)
-        let joined = lines.joined(separator: "\n")
+        lazy var joined = lines.joined(separator: "\n")
 
         switch profile.kind {
         case .googleFree:
@@ -150,7 +158,7 @@ enum CloudAPITranslator {
             var req = URLRequest(url: url, timeoutInterval: 20)
             req.httpMethod = "POST"
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            let isOfficial = rawURL.lowercased().contains("deepl.com")
+            let isOfficial = !profile.isLocalNoKeyEndpoint
             if isOfficial {
                 req.setValue("DeepL-Auth-Key \(key)", forHTTPHeaderField: "Authorization")
                 var body: [String: Any] = ["text": lines, "target_lang": target.deeplCode]

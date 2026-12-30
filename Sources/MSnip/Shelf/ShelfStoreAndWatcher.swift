@@ -99,7 +99,7 @@ final class ShelfStore {
 
     func clearCustom() { guard !customItems.isEmpty else { return }; customItems.removeAll(); save() }
 
-    static func loadCardThumbnail(fileURL: URL, maxPixelSize: Int = 224) -> NSImage? {
+    static func loadCardThumbnail(fileURL: URL, maxPixelSize: Int) -> NSImage? {
         let srcOpts: [CFString: Any] = [kCGImageSourceShouldCache: false]
         let opts: [CFString: Any] = [
             kCGImageSourceShouldCache: false, kCGImageSourceCreateThumbnailFromImageAlways: true,
@@ -145,11 +145,10 @@ extension ShelfPanelController {
     }
 
     func buildCardView(for item: ShelfCardItem, timeFormatter: DateFormatter) -> ShelfCardView {
-        let thumb: NSImage?, title: String, sub: String, sym: String?, snippet: String?, canOCR: Bool, isFileNonImage: Bool
-        var videoURL: URL?
+        let title: String, sub: String, sym: String?, snippet: String?, canOCR: Bool, isFileNonImage: Bool
+        var mediaURL: URL?
         switch item {
         case .history(let e):
-            thumb = historyRing.shelfThumbnail(for: e)
             title = e.isCollage ? L("并排对比") : timeFormatter.string(from: e.createdAt)
             sub = "\(e.pixelWidth)×\(e.pixelHeight)"; sym = "photo"; snippet = nil; canOCR = true; isFileNonImage = false
         case .custom(let c):
@@ -157,23 +156,21 @@ extension ShelfPanelController {
                 let u = URL(fileURLWithPath: p), ext = u.pathExtension.lowercased()
                 let isImg = ShelfStore.imageExtensions.contains(ext)
                 let isVid = ["mp4", "mov", "m4v"].contains(ext)
-                if isImg {
-                    thumb = ShelfStore.loadCardThumbnail(fileURL: u)
-                } else {
-                    thumb = nil
-                    if isVid { videoURL = u }
-                }
+                if isImg || isVid { mediaURL = u }
                 title = c.title; sub = ext.isEmpty ? L("文件") : ext.uppercased()
                 sym = isImg ? "photo" : (isVid ? "film" : "doc.fill")
                 snippet = nil; canOCR = isImg; isFileNonImage = !isImg
             } else {
-                thumb = nil; title = c.title; sub = L("%@ 字", (c.textContent ?? "").count)
+                title = c.title; sub = L("%@ 字", (c.textContent ?? "").count)
                 sym = nil; snippet = c.textContent; canOCR = false; isFileNonImage = false
             }
         }
-        let card = ShelfCardView(item: item, thumbnail: thumb, title: title, subtitle: sub, symbol: sym, textSnippet: snippet, canOCR: canOCR, isFileNonImage: isFileNonImage)
-        if let videoURL {
-            MediaThumbnailLoader.loadThumbnail(for: videoURL, use: .shelfCard) { [weak card] image in
+        let card = ShelfCardView(item: item, title: title, subtitle: sub, symbol: sym, textSnippet: snippet, canOCR: canOCR, isFileNonImage: isFileNonImage)
+        // 只更新发起请求的卡片，列表重建后旧回调随卡片一起失效。
+        if case .history(let entry) = item {
+            historyRing.loadShelfThumbnail(for: entry) { [weak card] image in card?.updateThumbnail(image) }
+        } else if let mediaURL {
+            MediaThumbnailLoader.loadThumbnail(for: mediaURL, use: .shelfCard) { [weak card] image in
                 if let image { card?.updateThumbnail(image) }
             }
         }

@@ -531,11 +531,20 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMe
 
     @discardableResult
     func recordHistoryAndRefresh(img: CGImage, scale: CGFloat, isCollage: Bool = false) -> CaptureHistoryEntry? {
-        let entry = historyRing.record(cgImage: img, scaleFactor: scale, isCollage: isCollage)
+        let entry = historyRing.record(cgImage: img, scaleFactor: scale, isCollage: isCollage,
+                                       clipboard: SmartClipboardProjectionManager.shared.trackedBacking)
         if hasShelfInitialized || config.topShelfTriggerMode == .alwaysShown {
             shelfController.notifyNewCaptureRecorded()
         }
-        rebuildMenu()
+        // 下次展开时菜单代理会读取最新历史。仅释放旧子菜单持有的图标，截图完成时无需重建全部快捷键和图标。
+        if !renderedHistoryMenuIDs.isEmpty {
+            if isStatusMenuOpen {
+                needsMenuRebuild = true
+            } else {
+                historySubmenu?.removeAllItems()
+                renderedHistoryMenuIDs.removeAll()
+            }
+        }
         return entry
     }
 }
@@ -603,11 +612,11 @@ extension AppController {
             }
             let img = snap.cgImage
             let scale = snap.scaleFactor
+            if !effectiveForceSave { ClipboardAndSave.copyToClipboard(cgImage: img, scaleFactor: scale) }
             let entry = self.recordHistoryAndRefresh(img: img, scale: scale)
             if effectiveForceSave {
                 self.performQuickSave(img: img, scale: scale, historyEntry: entry)
             } else {
-                ClipboardAndSave.copyToClipboard(cgImage: img, scaleFactor: scale)
                 self.presentScreenshotFeedback(
                     entry: entry, img: img, scale: scale, triggerKind: .blindCapture, statusPrefix: L("已截全屏"),
                     fallbackMessage: L("✓ 已截取当前全屏并复制"), fallbackSubtitle: "\(img.width) × \(img.height) px",

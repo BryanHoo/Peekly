@@ -21,12 +21,25 @@ extension DebugSettingsSnapshot {
                 guard let space = CGColorSpace(name: name),
                       let image = sampleImage(width: Int(screen.frame.width * scale), height: 128, space: space)
                 else { return ["Missing \(name) overlay sample"] }
-                let window = OverlayWindow(screen: screen, contentView: sampleOverlay(on: screen, image: image))
+                let view = sampleOverlay(on: screen, image: image)
+                let window = OverlayWindow(screen: screen, contentView: view)
                 let layer = window.contentView?.layer
                 if window.colorSpace?.cgColorSpace.map({ CFEqual($0, space) }) != true ||
                     layer?.contents as AnyObject? !== image || layer?.contentsScale != scale {
                     failures.append("Overlay changed frozen image, color space or scale (\(name), \(scale)x)")
                 }
+                // 只用离屏样本验证原位翻译与双栏共用底图，避免触发真实识字或云端请求。
+                let rect = CGRect(x: 0, y: 0, width: 60, height: 40)
+                view.doc.append(Annotation(payload: .rect(rect.insetBy(dx: 5, dy: 5)), style: AnnotationStyle()))
+                let overlay = InPlaceTranslationOverlayView(frame: rect)
+                view.inPlaceTranslateView = overlay
+                overlay.source = .init(rect: rect, annotations: view.doc.objects, image: image, recognition: Task { [] })
+                if view.currentExportableImage(for: rect, plainForOCR: true) !== image ||
+                    view.inPlaceSource(for: rect.offsetBy(dx: 1, dy: 0)) != nil {
+                    failures.append("In-place OCR source did not match selection")
+                }
+                view.doc.modifyWithHistory(at: 0) { $0.translate(dx: 1, dy: 0) }
+                if view.inPlaceSource(for: rect) != nil { failures.append("In-place OCR kept a stale annotation") }
             }
         }
         return failures

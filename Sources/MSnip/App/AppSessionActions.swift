@@ -613,12 +613,12 @@ extension AppController {
                 ToastHUD.show(message: L("抓取独立窗口失败，请确认屏幕录制权限已开启"))
                 return
             }
+            if !pin { ClipboardAndSave.copyToClipboard(cgImage: winImg, scaleFactor: scale) }
             let entry = self.recordHistoryAndRefresh(img: winImg, scale: scale)
             if pin {
                 self.pinManager.pin(cgImage: winImg, scaleFactor: scale, topLeftOnScreen: origin, screen: screen)
                 ToastHUD.show(message: L("已将纯净独立窗口贴到桌面"))
             } else {
-                ClipboardAndSave.copyToClipboard(cgImage: winImg, scaleFactor: scale)
                 self.presentScreenshotFeedback(
                     entry: entry, img: winImg, scale: scale, triggerKind: .blindCapture,
                     statusPrefix: L("独立窗已复制"),

@@ -54,6 +54,29 @@ func testSaveAndPasteSafety() throws {
     reopened.flushPendingWrites()
     check(reopened.entries == [next] && blocked.fileURL(for: old) == nil, "写入恢复后应正常轮换并可重启读取")
 
+    // 同时发起写盘和粘贴，验证 PNG、逻辑 DPI 及换图后仍在排队的历史文件。
+    let shared = ClipboardImageBacking(cgImage: image, scaleFactor: 2)
+    let board = NSPasteboard.withUniqueName()
+    defer { board.releaseGlobally() }
+    ClipboardImagePromise.write(backing: shared, to: board)
+    let stored = ring.record(cgImage: image, scaleFactor: 2, clipboard: shared)!
+    let pasted = board.data(forType: .png)
+    ring.flushPendingWrites()
+    let fileData = try Data(contentsOf: dir.appendingPathComponent(stored.fileName))
+    check(pasted == fileData, "历史与剪贴板应交付同一张原图")
+    let other = image.cropping(to: CGRect(x: 0, y: 0, width: 4, height: 4))!
+    let pending = ClipboardImageBacking(cgImage: other, scaleFactor: 2)
+    let different = ring.record(cgImage: image, scaleFactor: 2, clipboard: pending)!
+    let scaled = ring.record(cgImage: other, scaleFactor: 1, clipboard: pending)!
+    ring.flushPendingWrites()
+    check(ring.loadCGImage(for: different)?.width == image.width, "不能把旧剪贴板图片写入新历史")
+    let scaledData = try Data(contentsOf: dir.appendingPathComponent(scaled.fileName))
+    check(abs((NSBitmapImageRep(data: scaledData)?.size.width ?? 0) - 4) < 0.1, "相同原图使用不同 DPI 时必须独立编码")
+    let replaced = ring.record(cgImage: other, scaleFactor: 2, clipboard: pending)!
+    pending.releaseAll()
+    ring.flushPendingWrites()
+    check(ring.loadCGImage(for: replaced)?.width == other.width, "复制下一张图不得中断上一张图的历史写入")
+
     // 文件就绪前即可声明拖拽类型。释放生产者后，拖拽项仍须能兑现有效 URL。
     let dragURL = dir.appendingPathComponent("drag.png")
     let writer = try autoreleasepool {

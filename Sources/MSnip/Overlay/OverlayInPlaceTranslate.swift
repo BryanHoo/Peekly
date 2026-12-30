@@ -6,13 +6,25 @@ import MSnipCore
 
 /// 截图选区内原位译文覆盖视图（纯画面无遮挡展示段落级译文 + 按住对比原图 + 右键即时切换目标语言重译）
 final class InPlaceTranslationOverlayView: NSView {
-    var baseImage: CGImage? { didSet { needsDisplay = true } }
+    struct Source {
+        let rect: CGRect
+        let annotations: [Annotation]
+        let image: CGImage
+        let recognition: Task<[OCRParagraphBlock], Never>
+        var seed: OCRDualPaneSeed?
+    }
+
+    var source: Source? { didSet { needsDisplay = true } }
     var translatedImage: CGImage? { didSet { needsDisplay = true; onStateChanged?() } }
     /// 流式翻译中的预览，只用于屏幕显示；复制、保存、贴图只认整段译完的 `translatedImage`，中途导出仍是原图
     var streamingPreview: CGImage? { didSet { needsDisplay = true } }
-    var statusBanner: String? { didSet { needsDisplay = true; onStateChanged?() } }
+    var statusBanner: String? { didSet { if statusBanner != oldValue { onStateChanged?() } } }
     var isTranslating = false
-    var activeTask: Task<Void, Never>?
+    fileprivate weak var previewRenderer: InPlaceStreamCoalescer?
+    var activeTask: Task<Void, Never>? {
+        // 旧请求可能还在等待网络取消，先停止其预览回填，避免切换语言后闪回旧译文。
+        willSet { previewRenderer?.finish(); activeTask?.cancel() }
+    }
     var onStateChanged: (() -> Void)?
     var onSwitchTargetLang: ((TranslationTargetLang) -> Void)?
     var onOpenDualPane: (() -> Void)?
@@ -23,7 +35,7 @@ final class InPlaceTranslationOverlayView: NSView {
         .autoZhEn, .zhHans, .zhHant, .en, .ja, .ko, .fr, .de, .es
     ]
 
-    deinit { activeTask?.cancel() }
+    deinit { activeTask?.cancel(); source?.recognition.cancel() }
 
     override var isFlipped: Bool { true }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
@@ -59,7 +71,7 @@ final class InPlaceTranslationOverlayView: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
-        let activeCG = comparingOriginal ? baseImage : (translatedImage ?? streamingPreview ?? baseImage)
+        let activeCG = comparingOriginal ? source?.image : (translatedImage ?? streamingPreview ?? source?.image)
         if let cg = activeCG {
             ctx.saveGState()
             ctx.translateBy(x: 0, y: bounds.height)
@@ -73,6 +85,12 @@ final class InPlaceTranslationOverlayView: NSView {
 /// 覆盖层页内段落级原位截图翻译 (`译` / `Y`) 扩展：支持导出/复制/贴出已翻译图片及右键快速切换目标语言
 @MainActor
 extension OverlayView {
+    /// 底图在当前截图会话内固定。必须核对完整标注，移动或改色并不会改变标注数量。
+    func inPlaceSource(for rect: CGRect) -> InPlaceTranslationOverlayView.Source? {
+        guard let source = inPlaceTranslateView?.source, source.rect == rect, source.annotations == doc.objects else { return nil }
+        return source
+    }
+
     /// 供选区外部顶部 HUD 胶囊显示翻译进度或对比提示，彻底避免小截图内被气泡遮挡译文
     var inPlaceTranslateHUDTag: String? {
         guard let tr = inPlaceTranslateView, !tr.isHidden else { return nil }
@@ -136,7 +154,8 @@ extension OverlayView {
             return
         }
 
-        guard let baked = AnnotationRenderer.bakeExportImage(
+        let previous = inPlaceSource(for: sel)
+        guard let baked = previous?.image ?? AnnotationRenderer.bakeExportImage(
             sampler: snapshot.sampler,
             selection: sel,
             imageScale: snapshot.scaleFactor,
@@ -159,11 +178,12 @@ extension OverlayView {
             return v
         }()
         overlay.frame = sel
-        overlay.baseImage = baked
+        // 切换目标语种只重启翻译；识字未完成时等待同一个任务，完成后直接取回段落。
+        if previous == nil { overlay.source?.recognition.cancel() }
+        let recognition = previous?.recognition ?? Task { await VisionTextExtractor.recognizeParagraphsOffMain(cgImage: baked) }
+        overlay.source = .init(rect: sel, annotations: doc.objects, image: baked, recognition: recognition)
         overlay.translatedImage = nil; overlay.streamingPreview = nil
         overlay.isTranslating = true
-        cachedInPlaceTranslate = nil
-        let docCount = doc.objects.count
         let activeName = activeProfile.displayName
         if let skipped = skippedDefault {
             overlay.statusBanner = L("%@ · 本次改用「%@」译为%@…", skipped.shortReasonText, activeName, targetLang.displayName)
@@ -175,10 +195,9 @@ extension OverlayView {
         needsDisplay = true
 
         let hostWin = self.window
-        overlay.activeTask?.cancel()
         overlay.activeTask = Task { @MainActor [weak self, weak overlay] in
             guard let self, let overlay, !Task.isCancelled, self.toolbar.inPlaceTranslateActive else { return }
-            let blocks = await VisionTextExtractor.recognizeParagraphsOffMain(cgImage: baked)
+            let blocks = await recognition.value
             guard !Task.isCancelled, self.toolbar.inPlaceTranslateActive else { return }
             guard !blocks.isEmpty else {
                 overlay.isTranslating = false
@@ -199,6 +218,7 @@ extension OverlayView {
                     overlay.streamingPreview = preview
                 }
             )
+            overlay.previewRenderer = coalescer
             defer { coalescer.finish() }
 
             do {
@@ -236,13 +256,13 @@ extension OverlayView {
                     appKey: self.regionDetector.sourceAppKey,
                     sourceText: srcJoined
                 )
-                self.cachedInPlaceTranslate = (sel, docCount, OCRDualPaneSeed(
+                overlay.source?.seed = OCRDualPaneSeed(
                     sourceTextOverride: srcJoined,
                     preTranslatedText: joined,
                     preTranslatedProvider: batch.providerName,
                     preTranslatedTargetLang: targetLang,
                     preTranslatedEngineID: batch.profileID
-                ))
+                )
                 self.syncGPUChromeLayers()
                 self.syncShortcutTipsView()
                 let toastSubtitle = batch.skippedDefault?.localizedMessage(using: batch.providerName) ?? batch.providerName
@@ -278,13 +298,12 @@ extension OverlayView {
     }
 
     func deactivateInPlaceTranslate() {
-        cachedInPlaceTranslate = nil
         guard toolbar.inPlaceTranslateActive || inPlaceTranslateView != nil else { return }
         toolbar.inPlaceTranslateActive = false
         inPlaceTranslateView?.isTranslating = false
-        inPlaceTranslateView?.activeTask?.cancel()
         inPlaceTranslateView?.activeTask = nil
-        inPlaceTranslateView?.baseImage = nil
+        inPlaceTranslateView?.source?.recognition.cancel()
+        inPlaceTranslateView?.source = nil
         inPlaceTranslateView?.translatedImage = nil; inPlaceTranslateView?.streamingPreview = nil
         inPlaceTranslateView?.removeFromSuperview()
         inPlaceTranslateView = nil
@@ -295,7 +314,7 @@ extension OverlayView {
     /// 原位译文已显示时 ⇧↩ 只复制译文文字并结束截图（翻译不再自动写剪贴板）；没有译文时返回 false，⇧↩ 照旧截取当前窗口
     func copyInPlaceTranslationAndFinish() -> Bool {
         guard toolbar.inPlaceTranslateActive,
-              let text = cachedInPlaceTranslate?.seed.preTranslatedText?.trimmingCharacters(in: .whitespacesAndNewlines),
+              let selection, let text = inPlaceSource(for: selection)?.seed?.preTranslatedText?.trimmingCharacters(in: .whitespacesAndNewlines),
               !text.isEmpty else { return false }
         ClipboardAndSave.copyText(text)
         ToastHUD.show(message: L("✓ 已复制译文（%@ 字）", text.count))

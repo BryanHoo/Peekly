@@ -44,6 +44,7 @@ public final class ClipboardConsumptionProbe: @unchecked Sendable {
 /// 共享的 2.5 秒闲置自动压缩图像容器：避免 `SmartClipboardProjectionManager` 与 `Provider` 双重强持未压缩 5K 位图
 public final class ClipboardImageBacking: @unchecked Sendable {
     private let lock = NSLock()
+    private let encodingLock = NSLock()
     private var rawImage: CGImage?
     private var compactedPNG: Data?
     public let scaleFactor: CGFloat
@@ -56,19 +57,25 @@ public final class ClipboardImageBacking: @unchecked Sendable {
 
     private func scheduleIdleCompaction() {
         DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 2.5) { [weak self] in
-            guard let self else { return }
-            let imgToCompact: CGImage? = self.lock.withLock { (self.compactedPNG == nil) ? self.rawImage : nil }
-            guard let img = imgToCompact,
-                  let png = ClipboardImagePromise.encodePNG(cgImage: img, scaleFactor: self.scaleFactor) else { return }
-            self.lock.withLock { self.compactedPNG = png; self.rawImage = nil }
+            _ = self?.obtainPNGData()
         }
     }
 
+    func matches(_ image: CGImage, scale: CGFloat) -> Bool {
+        scaleFactor == scale && lock.withLock { rawImage === image }
+    }
+
     func obtainPNGData() -> Data? {
+        // 历史落盘、首次粘贴和闲置压缩只编码一次。换图和清空只拿状态锁，不必等待大图压缩。
+        encodingLock.lock(); defer { encodingLock.unlock() }
         let state: (Data?, CGImage?) = lock.withLock { (compactedPNG, rawImage) }
         if let png = state.0 { return png }
         guard let img = state.1, let png = ClipboardImagePromise.encodePNG(cgImage: img, scaleFactor: scaleFactor) else { return nil }
-        lock.withLock { compactedPNG = png; rawImage = nil }
+        lock.withLock {
+            // 编码期间若已失去剪贴板所有权，当前历史任务仍可用结果写盘，但不能恢复已释放的缓存。
+            guard rawImage != nil else { return }
+            compactedPNG = png; rawImage = nil
+        }
         return png
     }
 

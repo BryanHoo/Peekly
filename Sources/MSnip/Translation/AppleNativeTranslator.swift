@@ -99,7 +99,9 @@ enum AppleNativeTranslator {
                 throw NativeError.unsupportedPair("\(srcID) → \(dstID)")
             }
 
-            let requests = lines.enumerated().map { idx, txt in
+            let batch = TranslationLineBatch(lines)
+            let inputs = batch?.lines ?? lines
+            let requests = inputs.enumerated().map { idx, txt in
                 TranslationSession.Request(sourceText: txt, clientIdentifier: "\(idx)")
             }
 
@@ -108,21 +110,23 @@ enum AppleNativeTranslator {
             if #available(macOS 26.0, *), status == .installed {
                 let session = TranslationSession(installedSource: srcLang, target: dstLang)
                 let responses = try await session.translations(from: requests)
-                return mapOrderedResponses(responses, original: lines)
+                let ordered = mapOrderedResponses(responses, original: inputs)
+                return batch?.restored(ordered) ?? ordered
             }
             #endif
 
             // 通过 1×1 隐形桥接视图获取系统 TranslationSession（兼容 macOS 15 SDK；未安装语言包时自动唤起下载）
-            return try await translateViaDownloadBridge(
+            let ordered = try await translateViaDownloadBridge(
                 src: srcLang,
                 dst: dstLang,
                 srcID: srcID,
                 dstID: dstID,
                 requests: requests,
-                original: lines,
+                original: inputs,
                 needsDownload: (status != .installed),
                 hostWindow: hostWindow
             )
+            return batch?.restored(ordered) ?? ordered
         }
         #endif
         throw NativeError.unsupportedOS

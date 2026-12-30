@@ -71,7 +71,6 @@ final class OverlayView: NSView, NSTextFieldDelegate {
     var detectedBarcodes: [DetectedBarcode] = []
     var dismissedBarcodeIndices: Set<Int> = []
     var hoveredBarcodeIndex: Int?
-    var cachedInPlaceTranslate: (rect: CGRect, docCount: Int, seed: OCRDualPaneSeed)?
     var copiedAnnotation: Annotation?; var pasteCascadeCount: Int = 0
 
     func clearSessionCallbacks() {
@@ -163,7 +162,6 @@ final class OverlayView: NSView, NSTextFieldDelegate {
         didSet {
             if selection != oldValue {
                 doubleClickCopyGuard.noteSelectionChanged()
-                cachedInPlaceTranslate = nil
                 cachedSelectionIsDark = nil
                 detectedBarcodes = []
                 dismissedBarcodeIndices.removeAll()
