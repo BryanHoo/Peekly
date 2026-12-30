@@ -33,7 +33,7 @@ Zero third-party dependencies · 0% idle CPU · Local-first privacy · Free for 
 
 On an Apple silicon Mac running macOS 14 or later, download the ZIP, unzip it, and drag **Peekly.app** into Applications. [Download the latest release](https://github.com/BryanHoo/Peekly/releases/latest) · [Changelog](CHANGELOG.md)
 
-Peekly 0.6.0 lets you test and enable custom translation endpoints that require no API key. [Release notes](docs/releases/v0.6.0.md)
+Peekly 0.6.1 improves recording controls and simplifies translation service selection. [Release notes](docs/releases/v0.6.1.md)
 
 To build from source, install Xcode Command Line Tools (`xcode-select --install`), then run the following commands.
 
