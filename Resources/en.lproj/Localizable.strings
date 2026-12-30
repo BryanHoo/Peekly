@@ -170,13 +170,10 @@
 "与「默认目标语言」保持一致" = "Same as Target language";
 
 /* Translation/ProviderAddAndPresetPopover.swift */
-"搜索厂商或服务（如 DeepSeek、豆包、腾讯、Ollama）…" = "Search providers (DeepSeek, Doubao, Ollama…)";
-"搜索主流大模型官网预设（支持中英文 / 域名）…" = "Search LLM provider presets (name or domain)…";
 "全部服务" = "All";
 "LLM 大模型 (%@)" = "LLMs (%@)";
 "云翻译 & 离线" = "Cloud & Offline";
 "支持 OpenAI Chat / Responses / Anthropic / Gemini 四种格式" = "OpenAI Chat / Responses, Anthropic, Gemini";
-"Apple 离线翻译（免费）" = "Apple Offline Translation (Free)";
 "macOS 系统内置神经网络 · 无需 Key · 断网可用" = "Built into macOS · No key needed · Works offline";
 "免费离线" = "Free · Offline";
 "腾讯云翻译" = "Tencent Translate";
@@ -432,17 +429,6 @@
 "接口无需密钥时可留空" = "Leave blank if not needed";
 "未能保存配置，请检查钥匙串和配置目录权限" = "Couldn't save. Check access to Keychain and the settings folder";
 "自定义 / 中转站" = "Custom / Relay";
-"macOS 内置神经网络 · 免费离线" = "Built into macOS · Free · Offline";
-"默认模型" = "Default model";
-"模型 %@" = "Model %@";
-"%@ · 免填密钥" = "%@ · No key required";
-"%@ · 本机离线免密钥" = "%@ · Local, no key";
-"%@ · 仅需填入 API 密钥" = "%@ · Just add an API key";
-"腾讯云机器翻译 · 填入 SecretId / SecretKey" = "Tencent Cloud Machine Translation · Enter SecretId / SecretKey";
-"百度翻译开放平台 · 填入 AppID / 密钥" = "Baidu Translate · Enter AppID / key";
-"有道智云 · 填入应用 ID / 应用密钥" = "Youdao · Enter app ID / app secret";
-"自建 DeepLX · 无需 Auth Key" = "Self-hosted DeepLX · No Auth Key needed";
-"DeepL 官方 · 仅需填入 Auth Key" = "DeepL · Just add an Auth Key";
 "剪贴板中暂无文本" = "The clipboard has no text";
 "✓ 已粘贴密钥 · 点左侧「%@」验证" = "✓ Key pasted · Click “%@” on the left to verify";
 "可选（本机/局域网免鉴权可留空）" = "Optional for local services";
@@ -1817,8 +1803,6 @@
 "历史" = "History";
 "免 Key" = "No Key";
 "Google 翻译" = "Google Translate";
-"Google 翻译（免 Key）" = "Google Translate (No Key)";
-"Google 翻译 · 免密钥直连" = "Google Translate · No API key needed";
 "国际翻译 · Google 翻译（免 Key 直连）" = "Global · Google Translate (No Key)";
 "免 API 密钥直连 Google 翻译 · 覆盖 112 种语种，支持自定义镜像地址" = "Direct Google Translate with no API key · 112 languages, custom mirror supported";
 "覆盖 112 种语种 · 无需 API 密钥直连，支持自定义镜像" = "112 languages · no API key required, custom mirror supported";
@@ -1829,7 +1813,6 @@
 "微软翻译" = "Microsoft";
 "微软 Azure 翻译" = "Microsoft Azure Translator";
 "国际翻译 · 微软 Azure 翻译" = "Global · Microsoft Azure Translator";
-"微软 Azure 翻译 · 填入订阅密钥即用" = "Microsoft Azure · Enter subscription key";
 "每月 200 万字符免费额度 · 填入 Azure 密钥即用" = "2M chars/month free tier · enter Azure key to use";
 "每月 200 万字符免费额度 · 填入 Azure 密钥与可选区域" = "2M chars/month free tier · enter Azure key and optional region";
 "请填写微软 Azure Translator 密钥" = "Enter your Microsoft Azure Translator key";
@@ -1840,7 +1823,6 @@
 "未获取到微软翻译结果" = "No translation returned by Microsoft Translator";
 "彩云小译" = "Caiyun Translate";
 "国内云接口 · 彩云小译" = "China Cloud · Caiyun Translate";
-"彩云小译 · 填入 Token 即用" = "Caiyun Translate · Enter Token to use";
 "中英日互译自然流畅 · 仅需填入彩云 Token" = "Natural ZH/EN/JA translation · requires Caiyun Token";
 "中英日互译自然流畅 · 填入彩云小译 Token 测通即用" = "Natural ZH/EN/JA translation · enter Caiyun Token and test";
 "默认彩云小译 API" = "Default Caiyun Translate API";
@@ -1850,7 +1832,6 @@
 "小牛翻译" = "NiuTrans";
 "小牛翻译 NiuTrans" = "NiuTrans";
 "国内云接口 · 小牛翻译 NiuTrans" = "China Cloud · NiuTrans";
-"小牛翻译 · 填入 API Key 即用" = "NiuTrans · Enter API Key to use";
 "支持 400+ 语种且含免费额度 · 仅需填入 API Key" = "400+ languages with free tier · requires API Key";
 "覆盖 400+ 语种且含免费额度 · 填入小牛 API Key 即用" = "400+ languages with free tier · enter NiuTrans API Key";
 "默认小牛翻译 API" = "Default NiuTrans API";

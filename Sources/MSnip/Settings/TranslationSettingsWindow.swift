@@ -568,13 +568,13 @@ extension TranslationSettingsWindow {
         let ctrlX: CGFloat = 96
         let ctrlW = fw - ctrlX - 18
 
-        // 卡片顶栏（60px）：服务名称 + 简明副标题 + 设为当前
+        // 卡片顶栏（60px）：服务名称 + 配置异常提示 + 设为当前
         detailHeaderTitle = .msnipLabel(size: 15.0, weight: .semibold, color: GeekTheme.inkPrimary, truncate: .byTruncatingTail)
         cv.addSubview(detailHeaderTitle)
 
         detailHeaderSubtitle = .msnipLabel(size: 11.5, color: GeekTheme.inkMuted, truncate: .byTruncatingTail)
         cv.addSubview(detailHeaderSubtitle)
-        GeekTheme.placeTwoLineStack(detailHeaderTitle, detailHeaderSubtitle, x: 18, width: fw - 138, centerY: 30.0, gap: 2.0)
+        GeekTheme.placeCentered(detailHeaderTitle, x: 18, width: fw - 138, centerY: 30.0)
         detailHeaderTitle.autoresizingMask = [.width]
         detailHeaderSubtitle.autoresizingMask = [.width]
 

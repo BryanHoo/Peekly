@@ -98,7 +98,7 @@ final class ProviderAddAndPresetPopover: NSObject, NSTableViewDataSource, NSTabl
         sf.isBordered = false; sf.drawsBackground = false; sf.focusRingType = .none
         let sfFont = NSFont.systemFont(ofSize: 13.0)
         sf.font = sfFont; sf.textColor = GeekTheme.inkPrimary
-        sf.setGeekPlaceholder(isAdd ? L("搜索厂商或服务（如 DeepSeek、豆包、腾讯、Ollama）…") : L("搜索主流大模型官网预设（支持中英文 / 域名）…"))
+        sf.setGeekPlaceholder(L("搜索…"))
         sf.cell?.isScrollable = true; sf.cell?.wraps = false
         GeekTheme.placeCentered(sf, x: 30, width: searchBox.bounds.width - 40, centerY: 17.0)
         sf.delegate = self
@@ -153,10 +153,10 @@ final class ProviderAddAndPresetPopover: NSObject, NSTableViewDataSource, NSTabl
             return opt.searchBlob.contains(q)
         }
 
-        func appendGroup(_ header: String, _ options: [PickOption]) {
+        func appendGroup(_ header: String?, _ options: [PickOption]) {
             let hits = options.filter(matches)
             guard !hits.isEmpty else { return }
-            built.append(.header(header))
+            if let header { built.append(.header(header)) }
             built.append(contentsOf: hits.map { .option($0) })
         }
 
@@ -181,7 +181,7 @@ final class ProviderAddAndPresetPopover: NSObject, NSTableViewDataSource, NSTabl
                     title: preset.title,
                     subtitle: sub,
                     symbol: sym,
-                    badge: proto.text,
+                    badge: group == .custom ? "" : proto.text,
                     badgeColor: proto.color,
                     searchBlob: "\(preset.title) \(preset.shortName) \(preset.baseURL) \(preset.defaultModel) \(proto.text) llm".lowercased(),
                     category: 1,
@@ -203,13 +203,13 @@ final class ProviderAddAndPresetPopover: NSObject, NSTableViewDataSource, NSTabl
                     }
                 )
             }
-            appendGroup(group.title, opts)
+            appendGroup(group == .custom ? nil : group.title, opts)
         }
 
         if case .addService = mode {
             let nativeAndCloud: [(String, String, TranslationProviderKind, String, String, NSColor)] = [
-                (L("Apple 离线翻译（免费）"), L("macOS 系统内置神经网络 · 无需 Key · 断网可用"), .appleNative, "apple.logo", L("免费离线"), GeekTheme.emerald),
-                (L("Google 翻译（免 Key）"), L("覆盖 112 种语种 · 无需 API 密钥直连，支持自定义镜像"), .googleFree, "globe", L("免 Key"), GeekTheme.emerald),
+                (L("Apple 离线翻译"), L("macOS 系统内置神经网络 · 无需 Key · 断网可用"), .appleNative, "apple.logo", L("免费离线"), GeekTheme.emerald),
+                (L("Google 翻译"), L("覆盖 112 种语种 · 无需 API 密钥直连，支持自定义镜像"), .googleFree, "globe", L("免 Key"), GeekTheme.emerald),
                 (L("微软 Azure 翻译"), L("每月 200 万字符免费额度 · 填入 Azure 密钥与可选区域"), .microsoft, "cloud", L("云翻译"), GeekTheme.inkSecondary),
                 (L("腾讯云翻译"), L("每月 500 万字符免费额度 · 填入 SecretId / SecretKey"), .tencent, "cloud", L("云翻译"), GeekTheme.inkSecondary),
                 (L("百度翻译开放平台"), L("每月百万字符免费额度 · 填入 AppID / 密钥"), .baidu, "cloud", L("云翻译"), GeekTheme.inkSecondary),
@@ -267,7 +267,7 @@ final class ProviderAddAndPresetPopover: NSObject, NSTableViewDataSource, NSTabl
     func tableView(_ tableView: NSTableView, shouldSelectRow row: Int) -> Bool { false }
     func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat {
         if case .header = rows[row] { return 26 }
-        return 46
+        return 38
     }
 
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
@@ -288,17 +288,16 @@ final class ProviderAddAndPresetPopover: NSObject, NSTableViewDataSource, NSTabl
 
 // MARK: - 预设渠道选择器行视图
 
-/// 服务添加 / 预设选择浮窗内的双行富选项卡片
+/// 服务添加 / 预设选择浮窗内的单行选项
 private final class ProviderPickerRowView: PickerRowView {
     let title: String
-    let subtitle: String
     let symbol: String
     let badge: String
     let badgeColor: NSColor
     let selected: Bool
 
     init(title: String, subtitle: String, symbol: String, badge: String, badgeColor: NSColor, selected: Bool) {
-        self.title = title; self.subtitle = subtitle; self.symbol = symbol
+        self.title = title; self.symbol = symbol
         self.badge = badge; self.badgeColor = badgeColor; self.selected = selected
         super.init(frame: .zero)
         self.toolTip = "\(title)\n\(subtitle)"
@@ -315,14 +314,16 @@ private final class ProviderPickerRowView: PickerRowView {
         ctx.drawRoundedRect(iconBox, radius: 7.0, fill: GeekTheme.controlBg.cgColor, stroke: GeekTheme.border.cgColor)
         GeekTheme.drawSymbol(symbol, pointSize: 12.0, weight: .medium, in: iconBox, alpha: 0.94, tint: selected ? GeekTheme.accent : GeekTheme.inkPrimary)
 
-        let badgeFont = NSFont.systemFont(ofSize: 10.5, weight: .semibold)
-        let bw = max(46, ceil(GeekTheme.measureTextWidth(badge, font: badgeFont) + 12))
-        let br = CGRect(x: bounds.width - bw - 14, y: GeekTheme.snap((bounds.height - 20) * 0.5), width: bw, height: 20)
-        ctx.fillRoundedRect(br, radius: 5.0, color: badgeColor.withAlphaComponent(0.14).cgColor)
-        GeekTheme.drawText(badge, in: br, font: badgeFont, color: badgeColor, align: .center)
-
-        let textW = max(60, br.minX - 58)
-        GeekTheme.drawText(title, in: CGRect(x: 50, y: 6, width: textW, height: 18), font: .systemFont(ofSize: 13.0, weight: .semibold), color: GeekTheme.inkPrimary)
-        GeekTheme.drawText(subtitle, in: CGRect(x: 50, y: 24, width: textW, height: 15), font: .systemFont(ofSize: 11.0, weight: .regular), color: GeekTheme.inkSecondary)
+        var textRight = bounds.width - 14
+        if !badge.isEmpty {
+            let badgeFont = NSFont.systemFont(ofSize: 10.5, weight: .semibold)
+            let bw = max(46, ceil(GeekTheme.measureTextWidth(badge, font: badgeFont) + 12))
+            let br = CGRect(x: bounds.width - bw - 14, y: GeekTheme.snap((bounds.height - 20) * 0.5), width: bw, height: 20)
+            ctx.fillRoundedRect(br, radius: 5.0, color: badgeColor.withAlphaComponent(0.14).cgColor)
+            GeekTheme.drawText(badge, in: br, font: badgeFont, color: badgeColor, align: .center)
+            textRight = br.minX - 8
+        }
+        let textW = max(60, textRight - 50)
+        GeekTheme.drawText(title, in: CGRect(x: 50, y: 0, width: textW, height: bounds.height), font: .systemFont(ofSize: 13.0, weight: .semibold), color: GeekTheme.inkPrimary)
     }
 }

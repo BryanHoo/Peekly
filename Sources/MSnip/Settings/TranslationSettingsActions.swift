@@ -39,27 +39,6 @@ extension TranslationSettingsWindow {
         formProfileID = p.id
     }
 
-    private func makeSubtitle(for p: TranslationProviderProfile, issue: TranslationProfileUnreadyReason?) -> String {
-        switch p.kind {
-        case .appleNative: return L("macOS 内置神经网络 · 免费离线")
-        case .googleFree:  return L("Google 翻译 · 免密钥直连")
-        case .microsoft:   return L("微软 Azure 翻译 · 填入订阅密钥即用")
-        case .openAICompatible, .openAIResponses, .anthropicCompatible, .geminiNative:
-            let m = p.model.trimmingCharacters(in: .whitespacesAndNewlines)
-            let tag = m.isEmpty ? L("默认模型") : L("模型 %@", m)
-            if let status = issue?.setupStatus { return L("%@ · %@", status, tag) }
-            if p.supportsKeylessTest { return p.apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? L("%@ · 免填密钥", tag) : tag }
-            return p.isLocalNoKeyEndpoint ? L("%@ · 本机离线免密钥", tag) : L("%@ · 仅需填入 API 密钥", tag)
-        case .tencent: return L("腾讯云机器翻译 · 填入 SecretId / SecretKey")
-        case .baidu: return L("百度翻译开放平台 · 填入 AppID / 密钥")
-        case .youdao: return L("有道智云 · 填入应用 ID / 应用密钥")
-        case .caiyun: return L("彩云小译 · 填入 Token 即用")
-        case .niutrans: return L("小牛翻译 · 填入 API Key 即用")
-        case .deepl: return p.isLocalNoKeyEndpoint ? L("自建 DeepLX · 无需 Auth Key") : L("DeepL 官方 · 仅需填入 Auth Key")
-        case .customWebhook: return L("自定义 HTTP JSON 接口")
-        }
-    }
-
     func toggleAPIKeyVisibility() {
         let wasFocused = (window?.firstResponder as? NSTextView)?.delegate as AnyObject?
             === (isAPIKeyRevealed ? apiKeyPlainField : apiKeySecureField)
@@ -268,7 +247,16 @@ extension TranslationSettingsWindow {
     private func syncProfileStatus(_ p: TranslationProviderProfile) {
         let issue = p.configurationIssue
         detailHeaderTitle.setTextWithTooltip(p.displayName)
-        detailHeaderSubtitle.setTextWithTooltip(makeSubtitle(for: p, issue: issue))
+        // 仅在需要提示配置状态时分两行，沿用窗口缩放后的标题宽度。
+        let frame = detailHeaderTitle.frame
+        let status = issue?.setupStatus
+        detailHeaderSubtitle.isHidden = status == nil
+        if let status {
+            detailHeaderSubtitle.setTextWithTooltip(status)
+            GeekTheme.placeTwoLineStack(detailHeaderTitle, detailHeaderSubtitle, x: frame.minX, width: frame.width, centerY: 30)
+        } else {
+            GeekTheme.placeCentered(detailHeaderTitle, x: frame.minX, width: frame.width, centerY: 30)
+        }
         let isMain = p.id == draft.activeProfileID && p.isEnabled && issue == nil
         setDefaultBtn.title = isMain ? L("使用中") : L("设为当前")
         setDefaultBtn.symbolName = isMain ? "checkmark" : nil
