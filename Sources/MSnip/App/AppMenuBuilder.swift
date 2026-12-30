@@ -28,6 +28,19 @@ extension AppController {
         )
     }
 
+    func addRecordingItems(to menu: NSMenu, phase: RecordingPhase) {
+        if phase == .saving {
+            addMenuItem(to: menu, title: L("正在保存录屏…")).isEnabled = false
+        } else if phase == .trimming {
+            addMenuItem(to: menu, title: L("回到录屏剪辑窗口"), symbol: "scissors", action: #selector(finishActiveRecordingFromMenu))
+        } else if phase.isCapturing {
+            addMenuItem(to: menu, title: L("完成并复制当前录屏"), symbol: "stop.circle", action: #selector(finishActiveRecordingFromMenu))
+        }
+        if phase.canDiscardFromCapture {
+            addMenuItem(to: menu, title: L("放弃当前录屏"), symbol: "xmark.circle", action: #selector(cancelActiveRecordingFromMenu))
+        }
+    }
+
     func rebuildMenu() {
         if isStatusMenuOpen {
             needsMenuRebuild = true
@@ -37,16 +50,8 @@ extension AppController {
         let menu = NSMenu()
         menu.autoenablesItems = false
 
-        // 若存在进行中的录屏或剪辑窗口，在顶部提供直达操作，绝不卡死在红点态
         if let rec = activeRecording {
-            if rec.isSaving {
-                addMenuItem(to: menu, title: L("正在保存录屏…")).isEnabled = false
-            } else if rec.isShowingTrimWindow {
-                addMenuItem(to: menu, title: L("回到录屏剪辑窗口"), symbol: "scissors", action: #selector(finishActiveRecordingFromMenu))
-            } else {
-                addMenuItem(to: menu, title: L("完成并复制当前录屏"), symbol: "stop.circle", action: #selector(finishActiveRecordingFromMenu))
-                addMenuItem(to: menu, title: L("放弃当前录屏"), symbol: "xmark.circle", action: #selector(cancelActiveRecordingFromMenu))
-            }
+            addRecordingItems(to: menu, phase: rec.phase)
             menu.addItem(.separator())
         }
 

@@ -34,10 +34,9 @@ final class RecordingControlBarView: NSView {
     var microphoneEnabled: Bool = false { didSet { refreshLayout() } }
     var interactionHUDEnabled: Bool = true { didSet { refreshLayout() } }
     var isDrawingActive: Bool = false { didSet { refreshLayout() } }
-    var countdownNumber: Int? { didSet { refreshLayout() } }
-    var isRecording: Bool = false { didSet { refreshLayout() } }
-    var isPaused: Bool = false { didSet { refreshLayout() } }
-    var isEncoding: Bool = false { didSet { refreshLayout() } }
+    var phase = RecordingPhase.adjusting { didSet { refreshLayout() } }
+    private var isPaused: Bool { phase == .paused }
+    private var isEncoding: Bool { phase == .encoding || phase == .saving }
     var elapsedSeconds: TimeInterval = 0 { didSet { needsDisplay = true } }
     var isHostedOverGlassBackdrop: Bool = false
 
@@ -132,7 +131,7 @@ final class RecordingControlBarView: NSView {
         let tagW = Self.formatTagWidth(for: format.badgeTitle)
         var x: CGFloat = pad + Self.outerPad
 
-        if countdownNumber != nil {
+        if case .countdown = phase {
             let lblW = ceil((L("即将录屏") as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 12.5, weight: .semibold)]).width)
             let divX = round(pad + 12 + 22 + 8 + lblW + 7 + tagW + 10)
             dividerX = divX
@@ -146,7 +145,7 @@ final class RecordingControlBarView: NSView {
             })
             x += nowW + 6
             list.append(iconSlot(x: &x, y: y, symbol: "xmark", tip: L("取消录制 (Esc)"), tint: MSnipUITheme.inkSecondary, filledBg: true, action: .cancel))
-        } else if !isRecording {
+        } else if !phase.isCapturing {
             for fmt in RecordingFormat.allCases {
                 let active = (format == fmt)
                 let r = CGRect(x: x, y: y, width: 46, height: h)
@@ -239,11 +238,11 @@ final class RecordingControlBarView: NSView {
         }
 
         if isEncoding {
-            Self.drawOpticalLabel(L("正在封装 %@…", format.badgeTitle), in: barRect, font: NSFont.systemFont(ofSize: 12.5, weight: .semibold), color: MSnipUITheme.accent)
+            Self.drawOpticalLabel(phase == .saving ? L("正在保存录屏…") : L("正在封装 %@…", format.badgeTitle), in: barRect, font: NSFont.systemFont(ofSize: 12.5, weight: .semibold), color: MSnipUITheme.accent)
             return
         }
 
-        if let cd = countdownNumber {
+        if case .countdown(let cd) = phase {
             let chipSize: CGFloat = 22
             let chipRect = CGRect(x: pad + 12, y: round(barRect.midY - chipSize * 0.5), width: chipSize, height: chipSize)
             ctx.setFillColor(Self.coral.withAlphaComponent(0.14).cgColor)
@@ -258,7 +257,7 @@ final class RecordingControlBarView: NSView {
             let lblRect = CGRect(x: chipRect.maxX + 8, y: barRect.minY, width: lblW, height: barRect.height)
             Self.drawOpticalLabel(L("即将录屏"), in: lblRect, font: lblFont, color: MSnipUITheme.inkPrimary)
             Self.drawFormatTag(format.badgeTitle, atX: lblRect.maxX + 7, midY: barRect.midY, in: ctx)
-        } else if isRecording {
+        } else if phase.isCapturing {
             MSnipUITheme.drawStatusDot(ctx: ctx, center: CGPoint(x: pad + 18, y: barRect.midY), color: isPaused ? MSnipUITheme.warning : MSnipUITheme.danger, halo: true)
             let txt = String(format: "%02d:%02d", Int(elapsedSeconds) / 60, Int(elapsedSeconds) % 60)
             let tFont = NSFont.monospacedDigitSystemFont(ofSize: 12.5, weight: .semibold)

@@ -3,17 +3,30 @@ import CoreGraphics
 import Foundation
 import MSnipCore
 
+/// 会话在主线程推进，采样线程仍由 RecordingClockBox 独立同步时间。
+enum RecordingPhase: Equatable {
+    case adjusting, countdown(Int), recording, paused, encoding, trimming, saving, finished
+
+    var isCapturing: Bool { self == .recording || self == .paused }
+    // 进入剪辑后由剪辑窗口处理取消，保存期间禁止编码器删除正在复制的源文件。
+    var canDiscardFromCapture: Bool { isPreparing || isCapturing || self == .encoding }
+    var isPreparing: Bool {
+        switch self {
+        case .adjusting, .countdown: return true
+        default: return false
+        }
+    }
+}
+
 /// 选区录屏扩展：录前微调选区交互、麦克风旁白权限切换与 MP4/GIF 统一后期剪辑浮窗交接
 extension RegionRecordingSession {
     /// 暂停 3-2-1 倒计时进入「录前微调模式」：边框 8 向手柄可拖拽缩放/移动选区，同时可改 GIF/MP4 与开关麦克风
     func enterPreRecordAdjustMode() {
-        guard !controlBar.isRecording, !controlBar.isEncoding, let screen = targetScreen else { return }
+        guard phase.isPreparing, let screen = targetScreen else { return }
         countdownTimer?.invalidate(); countdownTimer = nil
-        countdownRemaining = 0
+        phase = .adjusting
         borderView.countdownNumber = nil
         borderView.countdownProgress = 1.0
-        controlBar.countdownNumber = nil
-        isAdjustingFrame = true
         borderView.statusStyle = .ready
         borderView.statusText = L("拖动选区或 8 向手柄微调范围 · 按 ↩ 开始录制")
         installFrameAdjustOverlay()
@@ -22,7 +35,6 @@ extension RegionRecordingSession {
     }
 
     func exitPreRecordAdjustMode() {
-        isAdjustingFrame = false
         frameAdjustView = nil
         adjustPanel?.orderOut(nil)
         adjustPanel = nil
@@ -33,7 +45,6 @@ extension RegionRecordingSession {
     private func installFrameAdjustOverlay() {
         guard let bWin = borderWindow else { return }
         exitPreRecordAdjustMode()
-        isAdjustingFrame = true
 
         let panel = RecordingDrawPanel(
             contentRect: bWin.frame,
@@ -121,7 +132,7 @@ extension RegionRecordingSession {
     }
 
     func toggleMicrophonePref() {
-        guard !controlBar.isRecording, !controlBar.isEncoding else { return }
+        guard phase.isPreparing else { return }
         if recordingOptions.captureMicrophone && controlBar.format == .mp4 {
             recordingOptions.captureMicrophone = false
             controlBar.microphoneEnabled = false
@@ -131,18 +142,18 @@ extension RegionRecordingSession {
             }
             return
         }
-        if !MicrophoneCapture.isAuthorized, countdownTimer != nil {
+        if !MicrophoneCapture.isAuthorized, case .countdown = phase {
             // 首次弹系统麦克风授权框时先暂停 3-2-1 倒计时，避免用户还没点「允许」就提前开录并丢掉本次开关结果
             enterPreRecordAdjustMode()
         }
         let persistMicPref = self.onMicPrefChanged
         Task { @MainActor [weak self] in
             let granted = await MicrophoneCapture.requestPermissionIfNeeded()
-            if granted, (self == nil || self?.closed == true) {
+            if granted, (self == nil || self?.phase == .finished) {
                 persistMicPref?(true)
                 return
             }
-            guard let self, !self.closed, !self.controlBar.isRecording else { return }
+            guard let self, self.phase.isPreparing else { return }
             guard granted else {
                 ToastHUD.show(
                     message: L("未获得麦克风权限"),
@@ -173,6 +184,8 @@ extension RegionRecordingSession {
 
     /// 打开统一录后剪辑窗口（同时支持 MP4 与 GIF，支持格式互转与当前帧抽帧/贴图）
     func presentTrimSheet(videoURL: URL, format: RecordingFormat) {
+        guard phase == .encoding || phase == .saving else { return }
+        phase = .trimming
         FloatingTooltipHUD.hideAll()
         exitPreRecordAdjustMode()
         borderWindow?.orderOut(nil); drawWindow?.orderOut(nil); controlWindow?.orderOut(nil); annotationBarWindow?.orderOut(nil)

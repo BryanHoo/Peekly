@@ -5,6 +5,37 @@ import MSnipCore
 
 @MainActor
 extension DebugSettingsSnapshot {
+    /// 模拟菜单已打开、动作到达时尚未开始采样。无需读取屏幕或写入剪贴板。
+    static func auditRecordingMenu() -> [String] {
+        let app = AppController(config: AppConfig())
+        let session = RegionRecordingSession()
+        app.capture = .recording(session)
+        guard !app.capture.isIdle, app.capture.allowsTextTranslation else { return ["Recording blocked manual translation"] }
+        var completions = 0
+        session.onComplete = { _ in completions += 1 }
+        for phase: RecordingPhase in [.adjusting, .countdown(3), .recording, .paused, .encoding, .trimming, .saving] {
+            session.phase = phase
+            let menu = NSMenu()
+            app.addRecordingItems(to: menu, phase: phase)
+            let actions = menu.items.filter(\.isEnabled).compactMap(\.action)
+            let finish = actions.contains(#selector(AppController.finishActiveRecordingFromMenu))
+            let discard = actions.contains(#selector(AppController.cancelActiveRecordingFromMenu))
+            guard finish == [.recording, .paused, .trimming].contains(phase),
+                  discard == ![.saving, .trimming].contains(phase) else { return ["Unexpected recording menu for \(phase)"] }
+            if !finish { app.finishActiveRecordingFromMenu() }
+            if !discard { app.cancelActiveRecordingFromMenu() }
+            guard completions == 0 else { return ["Stale menu action discarded recording in \(phase)"] }
+        }
+        session.phase = .recording
+        session.togglePause()
+        guard session.controlBar.phase == .paused else { return ["Pause did not reach control bar"] }
+        session.togglePause()
+        guard session.controlBar.phase == .recording else { return ["Resume did not reach control bar"] }
+        session.cancel()
+        session.cancel()
+        return completions == 1 ? [] : ["Recording cancellation must complete exactly once"]
+    }
+
     static func sampleOverlay(on screen: NSScreen, image: CGImage) -> OverlayView {
         OverlayView(snapshot: ScreenSnapshot(screen: screen, displayID: 0, cgImage: image),
                     regionDetector: RegionDetector(windows: [], chrome: .empty, primaryScreenHeight: screen.frame.height),

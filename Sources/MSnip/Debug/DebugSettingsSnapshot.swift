@@ -148,6 +148,7 @@ enum DebugSettingsSnapshot {
         accessibilityFailures += LongShotControlBarView.auditControls()
         formFailures += auditQuickSaveDelivery()
         formFailures += auditRecordingCleanup()
+        formFailures += auditRecordingMenu()
         formFailures += ToastHUD.auditProgressPresentation()
         formFailures += autoreleasepool { QuickAccessOverlayController.auditDismissal { quickAccessProbe = $0 } }
         formFailures += auditFocusedCopy()
@@ -179,11 +180,9 @@ enum DebugSettingsSnapshot {
         print("[release-audit] " + report, terminator: "")
         if TruncationAudit.writeReport(to: outDir, suffix: suffix) > 0 { exit(2) }
         if !leaked.isEmpty { exit(3) }
+        for failure in formFailures { print("[settings-audit] FAIL: \(failure)") }
         if !liveTextAligned { exit(4) }
-        if !formFailures.isEmpty {
-            for failure in formFailures { print("[settings-audit] FAIL: \(failure)") }
-            exit(5)
-        }
+        if !formFailures.isEmpty { exit(5) }
         print("[settings-audit] Form bindings and persistence checks passed.")
         if !accessibilityFailures.isEmpty {
             for failure in accessibilityFailures { print("[a11y-audit] FAIL: \(failure)") }
@@ -246,9 +245,9 @@ enum DebugSettingsSnapshot {
         else { return ["Missing selection fixture"] }
         let controller = AppController(config: AppConfig())
         guard controller.beginScreenRead(), !controller.beginScreenRead() else { return ["Overlapping screen reads"] }
-        controller.isCapturing = false
+        controller.capture = .idle
         guard controller.beginScreenRead() else { return ["Screen read failed to resume"] }
-        controller.isCapturing = false
+        controller.capture = .idle
 
         let pins = PinManager()
         let first = pins.pin(cgImage: image, scaleFactor: 1, topLeftOnScreen: nil, screen: screen)
@@ -426,6 +425,7 @@ enum DebugSettingsSnapshot {
             delivered.append(3)
         }
         let session = RegionRecordingSession()
+        session.phase = .encoding
         session.saveDirHint = dir.path
         let source = dir.appendingPathExtension("mp4")
         defer { try? FileManager.default.removeItem(at: source) }
@@ -483,11 +483,11 @@ enum DebugSettingsSnapshot {
             let rec = RecordingControlBarView()
             rec.appearance = app
             writePNG(rec, named: "\(suffix)-bar-rec-idle\(modeSuffix)", to: dir, background: bg)
-            rec.countdownNumber = 3
+            rec.phase = .countdown(3)
             writePNG(rec, named: "\(suffix)-bar-rec-countdown\(modeSuffix)", to: dir, background: bg)
-            rec.countdownNumber = nil; rec.isRecording = true; rec.elapsedSeconds = 12
+            rec.phase = .recording; rec.elapsedSeconds = 12
             writePNG(rec, named: "\(suffix)-bar-rec-recording\(modeSuffix)", to: dir, background: bg)
-            rec.isEncoding = true
+            rec.phase = .encoding
             writePNG(rec, named: "\(suffix)-bar-rec-encoding\(modeSuffix)", to: dir, background: bg)
 
             let recAnn = RecordingAnnotationBarView()

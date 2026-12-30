@@ -69,11 +69,33 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMe
     lazy var historyPreviewSlot = OnDemandWindowSlot { HistoryPreviewController() }
     lazy var quickAccessOverlay: QuickAccessOverlayController = { hasQuickAccessInitialized = true; return makeQuickAccessOverlay() }()
     let selectionBubbleController = SelectionBubbleController()
-    var activeSession: OverlaySession?
-    var activeLongShot: LongShotSession?
-    var activeRecording: RegionRecordingSession?
+    /// 读屏、选区、长截图、录屏互斥。延时截图倒计时尚未占用屏幕，由 beginScreenRead 统一撤销。
+    enum Capture {
+        case idle, reading, overlay(OverlaySession), longShot(LongShotSession), recording(RegionRecordingSession)
+
+        var isIdle: Bool {
+            if case .idle = self { return true }
+            return false
+        }
+
+        // 录屏期间仍允许手动取词翻译，划词气泡与暂存架则只在空闲时出现。
+        var allowsTextTranslation: Bool {
+            switch self {
+            case .idle, .recording: return true
+            case .reading, .overlay, .longShot: return false
+            }
+        }
+    }
+    var capture = Capture.idle
+    var activeLongShot: LongShotSession? {
+        guard case .longShot(let session) = capture else { return nil }
+        return session
+    }
+    var activeRecording: RegionRecordingSession? {
+        guard case .recording(let session) = capture else { return nil }
+        return session
+    }
     var pendingLaunchSettingsWork: DispatchWorkItem?
-    var isCapturing = false
     var isStatusMenuOpen = false
     var needsMenuRebuild = false
     weak var trackingRootMenu: NSMenu?
@@ -214,8 +236,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMe
                 MainActor.assumeIsolated {
                     guard let self else { return }
                     self.pendingLaunchSettingsWork = nil
-                    guard self.activeSession == nil, self.activeLongShot == nil,
-                          self.activeRecording == nil, !self.isCapturing else { return }
+                    guard self.capture.isIdle else { return }
                     self.openGeneralPreferences()
                 }
             }
@@ -271,8 +292,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMe
         }
         updateChecker.start { [weak self] in
             guard let self else { return false }
-            return self.pendingLaunchSettingsWork != nil || self.isCapturing || self.activeSession != nil
-                || self.activeLongShot != nil || self.activeRecording != nil
+            return self.pendingLaunchSettingsWork != nil || !self.capture.isIdle
         }
     }
 
@@ -387,15 +407,15 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMe
             async let snapshotsTask = ScreenCapturer.captureAllScreens()
             let (regionDetector, snapshots) = await (detectorTask, snapshotsTask)
             guard let self else { return }
-            self.isCapturing = false
             guard !snapshots.isEmpty else {
+                self.capture = .idle
                 ScreenCapturer.runtimeVerifiedAccess = false
                 self.permissionGuide.show(opening: .screenRecording)
                 return
             }
 
             let session = OverlaySession()
-            self.activeSession = session
+            self.capture = .overlay(session)
 
             session.onStyleUpdated = { [weak self] cIdx, width in
                 guard let self else { return }
@@ -466,7 +486,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMe
     }
 
     private func handleOverlayOutcome(_ outcome: OverlaySession.Outcome, sourceAppKey: String?) {
-        activeSession = nil
+        capture = .idle
         switch outcome {
         case .copied(let img, let scale):
             ClipboardAndSave.copyToClipboard(cgImage: img, scaleFactor: scale)
@@ -556,8 +576,8 @@ extension AppController {
     /// 所有抓屏入口在首次异步操作前占用状态，避免独立窗口抓取期间再次启动截图。
     func beginScreenRead() -> Bool {
         if hasDelayedCapture { delayedCapture.cancel() }
-        guard !blockCaptureForRecording(), activeSession == nil, activeLongShot == nil, !isCapturing else { return false }
-        isCapturing = true
+        guard !blockCaptureForRecording(), capture.isIdle else { return false }
+        capture = .reading
         ToastHUD.dismissImmediate()
         selectionBubbleController.dismissImmediate()
         if hasQuickAccessInitialized { quickAccessOverlay.dismissImmediate() }
@@ -567,7 +587,7 @@ extension AppController {
 
     private func blockCaptureForRecording() -> Bool {
         guard let rec = activeRecording else { return false }
-        if rec.isSaving {
+        if rec.phase == .saving {
             ToastHUD.show(message: L("正在保存录屏…"))
         } else if rec.focusTrimWindowIfNeeded() {
             ToastHUD.show(message: L("请先完成或关闭当前录屏剪辑窗口"))
@@ -604,7 +624,7 @@ extension AppController {
             if fromMenu { try? await Task.sleep(nanoseconds: 40_000_000) }
             let snap = await ScreenCapturer.captureScreen(displayID: displayID)
             guard let self else { return }
-            self.isCapturing = false
+            self.capture = .idle
             guard let snap else {
                 ScreenCapturer.runtimeVerifiedAccess = false
                 self.permissionGuide.show(opening: .screenRecording)
