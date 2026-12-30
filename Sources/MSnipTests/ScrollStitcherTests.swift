@@ -111,10 +111,7 @@ func equalPixels(_ lhs: CGImage?, _ rhs: CGImage?) -> Bool {
     guard let lhs, let rhs, lhs.width == rhs.width, lhs.height == rhs.height,
           lhs.colorSpace?.name == rhs.colorSpace?.name else { return false }
     let a = PixelSampler(cgImage: lhs), b = PixelSampler(cgImage: rhs)
-    for y in 0..<lhs.height {
-        for x in 0..<lhs.width where a.sampleRGB(px: x, py: y) != b.sampleRGB(px: x, py: y) { return false }
-    }
-    return true
+    return a.matchesPixels(of: b, dy: 0, rows: 0..<lhs.height, columns: 0..<lhs.width)
 }
 
 private func testDeepBackscroll() {

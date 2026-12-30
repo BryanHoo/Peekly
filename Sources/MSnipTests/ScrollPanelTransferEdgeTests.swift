@@ -152,7 +152,7 @@ private func testFixedPanesAcrossScrollPaths() {
             let result = EffectRaster(image)
             func matches(_ range: Range<Int>, row y: Int, source: EffectRaster) -> Bool {
                 let span = result.i(range.lowerBound, y)..<result.i(range.upperBound, y)
-                return result.px[span].elementsEqual(source.px[span])
+                return result.px[span].sameBytes(as: source.px[span])
             }
             check((0..<image.height).allSatisfy { matches(left..<right, row: $0, source: page) },
                   "\(label) 正文不能有重复、错位或分隔线")

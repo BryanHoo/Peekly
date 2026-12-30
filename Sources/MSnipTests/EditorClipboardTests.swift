@@ -59,6 +59,23 @@ func testAsyncEditorClipboardProjectionStateMachine(sampleImage: CGImage) {
     let editorPID: pid_t = 4242
     let editorBID = "com.google.antigravity"
 
+    // 7cbde14、38ba245：菜单复制不会触发按键监听。无论发生在按键前、复核前或复核中，迟到的焦点结果都应作废。
+    for phase in 0...2 {
+        for focus in [EditorFocusClassification.terminal, .indeterminate, .nonTerminalInput] {
+            let drv = MockClipboardProjectionDriver()
+            let mgr = SmartClipboardProjectionManager(testDriver: drv)
+            mgr.driveEditorActivated(pid: editorPID, bundleID: editorBID, image: sampleImage)
+            let version = drv.changeCount + 1
+            if phase == 0 { drv.changeCount = version }
+            mgr.driveEditorCommandV()
+            if phase == 1 { drv.changeCount = version }
+            drv.fireNextTimer()
+            if phase == 2 { drv.changeCount = version }
+            while !drv.pendingProbes.isEmpty { drv.resolveLatestProbe(focus) }
+            check(drv.changeCount == version && drv.syntheticCommandVCount == 0, "焦点复核不能覆盖用户复制 \(phase) \(focus)")
+        }
+    }
+
     do {
         let drv = MockClipboardProjectionDriver()
         let mgr = SmartClipboardProjectionManager(testDriver: drv)

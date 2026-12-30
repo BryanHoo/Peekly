@@ -44,7 +44,7 @@ struct ScrollOverlapVerifier {
             rows = top..<bottom
             guard rows.count >= 32 else { return nil }
 
-            let detected = ScrollFrameDigest.detectActiveBands(a: anchor.rows, b: curr.rows, workTop: top, workBottom: bottom).mask
+            let detected = ScrollFrameDigest.detectActiveBands(a: anchor.rows, b: curr.rows, workTop: top, workBottom: bottom)
             let kept = detected & ~mask.ignoredBands
             active = kept == 0 ? detected : kept
             // 固定侧栏也有字时，整行梯度会把正文留白误判为笔画，只在活动分区取证。

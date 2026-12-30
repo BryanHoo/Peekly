@@ -41,7 +41,7 @@ func firstUnwitnessedRow(_ output: EffectRaster, exposures: [(top: Int, raster: 
         let actual = row(output, y)
         let witnessed = exposures.contains { top, raster in
             let localY = y - top
-            return (0..<raster.height).contains(localY) && actual.elementsEqual(row(raster, localY))
+            return (0..<raster.height).contains(localY) && actual.sameBytes(as: row(raster, localY))
         }
         if !witnessed { return y }
     }

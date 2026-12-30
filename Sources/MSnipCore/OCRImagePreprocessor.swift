@@ -184,26 +184,28 @@ public enum OCRStripPlanner {
     public static let defaultOverlap = 200
 
     public static func strips(longLength: Int, crossLength: Int, overlap: Int = defaultOverlap) -> [OCRStrip] {
-        guard longLength > 0, crossLength > 0, longLength > crossLength * maxAspect else {
-            return [OCRStrip(range: 0..<max(0, longLength), owned: 0..<max(0, longLength))]
+        // 负重叠会使两段之间漏行。先用除法判断是否只需整图，避免极大输入乘以比例时溢出。
+        let overlap = max(0, overlap)
+        guard longLength > 0, crossLength > 0, crossLength <= (longLength - 1) / maxAspect,
+              overlap <= (longLength - 1) / 4 else {
+            let all = 0..<max(0, longLength)
+            return [OCRStrip(range: all, owned: all)]
         }
         return strips(longLength: longLength, stripLength: max(crossLength * stripAspect, overlap * 4), overlap: overlap)
     }
 
     private static func strips(longLength: Int, stripLength: Int, overlap: Int) -> [OCRStrip] {
-        let step = stripLength - overlap
-        var ranges: [Range<Int>] = []
-        var start = 0
+        var result: [OCRStrip] = []
+        var start = 0, lower = 0
         while true {
-            let end = min(longLength, start + stripLength)
-            ranges.append(max(0, end - stripLength)..<end)
-            if end >= longLength { break }
-            start += step
-        }
-        return ranges.indices.map { i in
-            let lower = i == 0 ? 0 : (ranges[i - 1].upperBound + ranges[i].lowerBound) / 2
-            let upper = i == ranges.count - 1 ? longLength : (ranges[i].upperBound + ranges[i + 1].lowerBound) / 2
-            return OCRStrip(range: ranges[i], owned: lower..<upper)
+            let end = start + stripLength
+            // 尾段回拉后实际重叠可能更大。以实际交集的中点为唯一归属边界，下一段直接沿用。
+            let next = min(end - overlap, longLength - stripLength)
+            let upper = end == longLength ? end : next + (end - next) / 2
+            result.append(OCRStrip(range: start..<end, owned: lower..<upper))
+            if end == longLength { return result }
+            start = next
+            lower = upper
         }
     }
 
@@ -213,12 +215,12 @@ public enum OCRStripPlanner {
     public static func transferStrips(width: Int, height: Int) -> (vertical: Bool, strips: [OCRStrip]) {
         let vertical = height >= width / 2
         let length = vertical ? height : width, cross = vertical ? width : height
-        if length > cross * maxAspect || length <= defaultOverlap * 2 {
+        if length <= defaultOverlap * 2 || cross <= (length - 1) / maxAspect {
             return (vertical, strips(longLength: length, crossLength: cross))
         }
         let count = length < cross ? 2 : 4
         let overlap = 2 * defaultOverlap
-        let span = (length + (count - 1) * overlap + count - 1) / count
+        let span = overlap + (length - overlap + count - 1) / count
         return (vertical, strips(longLength: length, stripLength: span, overlap: overlap))
     }
 

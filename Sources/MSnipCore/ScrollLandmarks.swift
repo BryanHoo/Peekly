@@ -39,7 +39,7 @@ final class ScrollLandmarks {
             for y in 0..<height {
                 var rgb: Int = 5381, edges: Int = 0, previous = -1
                 for x in xs {
-                    let (r, g, b) = samplePixel(digest.sampler, x, y)
+                    let (r, g, b) = digest.sampler.sampleRGB(px: x, py: y)
                     rgb = (rgb ^ (r << 16 | g << 8 | b)) &* 0x100000001b3
                     let level = r + g * 2 + b
                     let sign = previous < 0 ? 0 : level > previous + 64 ? 1 : level < previous - 64 ? 2 : 0

@@ -12,11 +12,15 @@ func testLocalization() {
     check(MSnipL10n.placeholderSignature("%@ / %@") == [1, 2] && MSnipL10n.placeholderSignature("%2$@ / %1$@") == [1, 2],
           "顺序与位置占位符应得到相同签名")
     check(MSnipL10n.placeholderSignature("100%% 无参数") == [], "无占位符的模板签名应为空")
-    // (s) 按前面最近的数量取单复数
-    check(MSnipL10n.format("✓ Redacted %@ item(s) of sensitive info", ["1"]) == "✓ Redacted 1 item of sensitive info", "数量为 1 时应去掉 (s)")
-    check(MSnipL10n.format("✓ Redacted %@ item(s)", ["3"]) == "✓ Redacted 3 items" && MSnipL10n.format("✓ Redacted %@ item(s)", ["0"]) == "✓ Redacted 0 items",
-          "数量不是 1 时应补成复数")
-    check(MSnipL10n.format("%@ line(s) · %@ char(s)", ["1", "12"]) == "1 line · 12 chars", "每个 (s) 应各自按前面最近的参数取单复数")
+    // b59200a：英文单复数取决于最近的数量，换序和相邻数量不能串用。
+    for a in ["0", "1", "2", "12", "1,200"] {
+        for b in ["0", "1", "3", "12"] {
+            let lines = a == "1" ? "line" : "lines", chars = b == "1" ? "char" : "chars"
+            check(MSnipL10n.format("%@ line(s) · %@ char(s)", [a, b]) == "\(a) \(lines) · \(b) \(chars)" &&
+                  MSnipL10n.format("%2$@ char(s) · %1$@ line(s)", [a, b]) == "\(b) \(chars) · \(a) \(lines)",
+                  "相邻数量单复数错误 \(a) \(b)")
+        }
+    }
     check(MSnipL10n.format("%@ conflict(s) or warning(s) · Scanned at %@", ["1", "10:30"]) == "1 conflict or warning · Scanned at 10:30",
           "同一段文字里的多个 (s) 共用前面那个数量，不受后面参数影响")
     check(MSnipL10n.format("%2$@ file(s) from %1$@", ["Finder", "1"]) == "1 file from Finder", "位置占位符也应按其参数取单复数")
@@ -75,16 +79,21 @@ func testLocalization() {
     check(legacy.displayName == "macOS 原生离线翻译（免费）", "中文界面应原样显示服务名")
     check(L("复制") == "复制", "单测进程主 Bundle 不含译文，恢复后应回落原文")
     check(japanese?.localizedName == "日语", "简体界面的语种名应原样显示")
-    // 选简体中文时不能借用英文表（系统 Bundle 查表会回落到开发语言 en，曾导致切回中文仍显示英文）
-    check(MSnipL10n.resolveLanguage(preferredLocalizations: ["zh-Hans"]) == .simplifiedChinese, "首选简体中文时应显示中文原文")
-    check(MSnipL10n.resolveLanguage(preferredLocalizations: ["en"]) == .english
-          && MSnipL10n.resolveLanguage(preferredLocalizations: ["EN"]) == .english
-          && MSnipL10n.resolveLanguage(preferredLocalizations: ["en-GB", "zh-Hans"]) == .english
-          && MSnipL10n.resolveLanguage(preferredLocalizations: ["eng"]) == .simplifiedChinese, "首选英文应识别大小写且不误判非 en 语言代码")
-    check(["zh-Hant", "zh-Hant-TW", "zh-TW", "zh-HK", "zh_TW", "zh_Hant", "zh-tw", "zh-hant"].allSatisfy {
-        MSnipL10n.resolveLanguage(preferredLocalizations: [$0]) == .traditionalChinese
-    }, "首选繁体中文（含下划线、小写及港台地区写法）时应使用繁体界面")
-    check(MSnipL10n.resolveLanguage(preferredLocalizations: ["zh-Hans-HK"]) == .simplifiedChinese, "明确带 Hans 的语言标签应识别为简体中文")
+    // 2099cc8：切回简体时不能借用英文表。首选语言不受大小写、分隔符或后备语言影响。
+    let groups: [(MSnipL10n.Language, [String])] = [
+        (.simplifiedChinese, ["zh-Hans", "zh-Hans-HK", "eng"]),
+        (.traditionalChinese, ["zh-Hant", "zh-Hant-TW", "zh-TW", "zh-HK", "zh-MO"]),
+        (.english, ["en", "en-GB"])
+    ]
+    for (expected, names) in groups {
+        for name in names {
+            for tag in [name, name.uppercased(), name.lowercased(), name.replacingOccurrences(of: "-", with: "_")] {
+                for rest in [[], ["en"], ["zh-Hans"], ["zh-Hant"]] {
+                    check(MSnipL10n.resolveLanguage(preferredLocalizations: [tag] + rest) == expected, "首选语言错误 \(tag) \(rest)")
+                }
+            }
+        }
+    }
     check(MSnipL10n.resolveLanguage(preferredLocalizations: []) == .simplifiedChinese, "无首选本地化时回落中文原文")
 
     // 3) 界面语言偏好写入/清除本应用域的 AppleLanguages

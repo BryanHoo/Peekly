@@ -200,9 +200,7 @@ public enum AnnotationRenderer {
             return isSubRegion ? ImageTransform.detachedCopy(cropped) : cropped
         }
 
-        let colorSpace: CGColorSpace = (sampler.cgImage.colorSpace?.model == .rgb && sampler.cgImage.colorSpace?.supportsOutput == true)
-            ? sampler.cgImage.colorSpace!
-            : ColorSpaces.sRGB
+        let colorSpace = ColorSpaces.outputRGB(of: sampler.cgImage)
         guard let ctx = CGContext(
             data: nil, width: outW, height: outH, bitsPerComponent: 8, bytesPerRow: 0,
             space: colorSpace, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue

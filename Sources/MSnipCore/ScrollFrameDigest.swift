@@ -1,8 +1,7 @@
 import CoreGraphics
 import Foundation
 
-/// 读一个像素。不内联：PixelSampler.sampleRGB 是强制内联的，核对与滚动条处理里十几处调用各展开一份会多出 1KB 以上；
-/// 这些地方每帧最多几万次调用，多一次函数调用可以忽略（逐行特征提取仍直接调用 sampleRGB）
+/// 核对与滚动条处理共用一份取色代码，避免在多处展开。逐行签名和地标提取的密集循环直接调用 sampleRGB。
 @inline(never)
 func samplePixel(_ sampler: PixelSampler, _ x: Int, _ y: Int) -> (Int, Int, Int) {
     sampler.sampleRGB(px: x, py: y)
@@ -100,16 +99,6 @@ final class ScrollFrameDigest {
         return count
     }
 
-    /// 回看条带与补齐断点都要逐像素对上原色，包括地标没有采到的列。
-    func matchesPixels(of reference: PixelSampler, dy: Int, rows: Range<Int>, columns: Range<Int>) -> Bool {
-        guard !rows.isEmpty, !columns.isEmpty else { return false }
-        for y in rows {
-            let oldY = y + dy
-            for x in columns where samplePixel(sampler, x, y) != samplePixel(reference, x, oldY) { return false }
-        }
-        return true
-    }
-
     /// 等宽分区的中心像素。各路核对共用一套取整和采样位置。
     @inline(never)
     static func sampleCenters(in columns: Range<Int>, count: Int) -> [Int] {
@@ -174,7 +163,7 @@ final class ScrollFrameDigest {
                 var bMax: Int32 = 0
                 let base = b << 2
                 for s in 0..<4 {
-                    let (r, g, bl) = sampler.sampleRGB(px: min(w - 1, sampleX[base + s]), py: y)
+                    let (r, g, bl) = sampler.sampleRGB(px: sampleX[base + s], py: y)
                     let l = Int32(r + (g << 1) + bl)
                     bSum += l
                     cSum += Int32(r - bl) + Int32(g - bl)
@@ -214,25 +203,21 @@ final class ScrollFrameDigest {
         b: [ScrollRowSig],
         workTop: Int,
         workBottom: Int
-    ) -> (mask: UInt16, count: Int32) {
+    ) -> UInt16 {
         let spanH = max(1, workBottom - workTop)
         let minChanged = max(4, spanH * 4 / 100)
         var mask: UInt16 = 0
-        var count: Int32 = 0
         for i in 0..<16 {
             var changedRows = 0
             for y in workTop..<workBottom {
                 let db = abs(Int32(a[y].bands[i] - b[y].bands[i]))
                 let dc = abs(Int32(a[y].chroma[i] - b[y].chroma[i]))
                 if db > 9 || dc > 9 { changedRows += 1 }
-            }
-            if changedRows >= minChanged {
-                mask |= (1 << i)
-                count += 1
+                // 只需要知道是否达到阈值，后续行不可能再改变该分区的结论。
+                if changedRows >= minChanged { mask |= 1 << i; break }
             }
         }
-        if count == 0 { return (0xFFFF, 16) }
-        return (mask, count)
+        return mask == 0 ? .max : mask
     }
 
     /// 识别顶/底连续未变化区（允许输入框内闪烁光标等单分区微抖动，同时严防纯色段落留白被误锁为 Sticky 栏）
@@ -351,11 +336,6 @@ struct ScrollStripCanvas {
 
     // MARK: - Lossless Pixel Helpers
 
-    static func resolvedColorSpace(for image: CGImage?) -> CGColorSpace {
-        if let cs = image?.colorSpace, cs.model == .rgb { return cs }
-        return ColorSpaces.sRGB
-    }
-
     static func detachCopy(_ src: CGImage, rect: CGRect) -> CGImage? {
         copyContext(src, rect: rect)?.makeImage()
     }
@@ -365,7 +345,7 @@ struct ScrollStripCanvas {
         let w = cropped.width, h = cropped.height
         guard let ctx = CGContext(
             data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
-            space: resolvedColorSpace(for: src), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            space: ColorSpaces.rgbOrSRGB(of: src), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
         ) else { return nil }
         ctx.interpolationQuality = .none
         ctx.draw(cropped, in: CGRect(x: 0, y: 0, width: w, height: h))

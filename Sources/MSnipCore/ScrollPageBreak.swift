@@ -117,7 +117,7 @@ struct ScrollPageBreak {
         let columns = mask.verificationColumns(width: page.width)
         func matches(_ ref: Frame, _ offset: Int) -> Bool {
             let overlap = ScrollOverlapVerifier.overlappingRows(rows, dy: offset)
-            return image.matchesPixels(of: ref.digest.sampler, dy: offset, rows: overlap, columns: columns)
+            return image.sampler.matchesPixels(of: ref.digest.sampler, dy: offset, rows: overlap, columns: columns)
         }
         return matches(edge, dy) && matches(page.first, -other) ? Connection(dy: dy, closes: true) : nil
     }
@@ -353,7 +353,7 @@ struct ScrollOutputLayout {
     /// 只在持锁时收集可见的不可变原图。绘制不再读取画布，也不占用采集队列。
     func renderer(rows window: Range<Int>, scale: CGFloat, axis: ScrollStitchAxis) -> () -> CGImage? {
         let w = max(1, Int((CGFloat(main.width) * scale).rounded())), h = max(1, Int((CGFloat(window.count) * scale).rounded()))
-        let space = ScrollStripCanvas.resolvedColorSpace(for: main.first.digest.image)
+        let space = ColorSpaces.rgbOrSRGB(of: main.first.digest.image)
         var layers: [(image: CGImage?, frame: CGRect, clip: CGRect?)] = []
         func rect(_ range: Range<Int>) -> CGRect {
             CGRect(x: 0, y: CGFloat(window.upperBound - range.upperBound) * scale, width: CGFloat(w), height: CGFloat(range.count) * scale)

@@ -262,7 +262,7 @@ final class ScrollPageCanvas {
             if cursor >= body.upperBound { break }
             let image = strip.image
             let rows = (cursor..<(cursor + image.height)).clamped(to: body)
-            if !rows.isEmpty, !digest.matchesPixels(of: PixelSampler(cgImage: image), dy: -cursor, rows: rows, columns: columns) {
+            if !rows.isEmpty, !digest.sampler.matchesPixels(of: PixelSampler(cgImage: image), dy: -cursor, rows: rows, columns: columns) {
                 return .ambiguous
             }
             cursor += image.height
@@ -273,7 +273,7 @@ final class ScrollPageCanvas {
     /// 毛玻璃顶栏在同一位置也会变色，选取接缝或修补滚动条时要避开它。
     private func usableRows(_ a: Frame, _ b: Frame, excluding: UInt16 = 0) -> Range<Int> {
         let bodyEnd = height - mask.bottom
-        let bands = ScrollFrameDigest.detectActiveBands(a: a.digest.rows, b: b.digest.rows, workTop: mask.top, workBottom: bodyEnd).mask & ~mask.ignoredBands
+        let bands = ScrollFrameDigest.detectActiveBands(a: a.digest.rows, b: b.digest.rows, workTop: mask.top, workBottom: bodyEnd) & ~mask.ignoredBands
         let pair = ScrollOverlapVerifier(a.digest, b.digest), body = mask.top..<bodyEnd, dy = b.top - a.top
         let head = pair.unfollowedRows(dy: dy, in: body, mask: bands & ~excluding, sidePanelText: (mask.ignoredBands | excluding) != 0)
         let start = min(max(mask.top, head), bodyEnd)

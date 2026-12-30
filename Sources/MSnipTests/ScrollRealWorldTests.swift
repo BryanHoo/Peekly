@@ -23,12 +23,6 @@ private extension EffectRaster {
     }
 }
 
-private func scrollTestImage(_ buf: [UInt8], width: Int, height: Int) -> CGImage {
-    CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: width * 4,
-            space: effectsSpace, bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
-            provider: CGDataProvider(data: Data(buf) as CFData)!, decode: nil, shouldInterpolate: false, intent: .defaultIntent)!
-}
-
 /// 视口：整页正文按偏移滚动，可带固定顶栏 / 底栏，滚动时右缘可叠一个半透明滚动条滑块
 private struct ScrollTestViewport {
     let page: EffectRaster
@@ -72,7 +66,7 @@ private struct ScrollTestViewport {
                 }
             }
         }
-        return scrollTestImage(buf, width: width, height: height)
+        return EffectRaster(width: width, height: height, px: buf).image()
     }
 
     /// 侧栏盖在 buf 第 y 行起的这些行上（侧栏自己的第 rows 行），高亮按滚动位置下移
@@ -124,8 +118,8 @@ private func stitchMismatchRows(_ vp: ScrollTestViewport, offsets: [Int], scroll
         let start = row + (vp.sidePanelOnRight ? 0 : fixed)
         let end = row + rowBytes - (vp.sidePanelOnRight ? fixed : 0)
         let split = min(end, max(start, row + zoneBytes))
-        if actual[start..<split] != expected.pixels[start..<split] { body += 1 }
-        if actual[split..<end] != expected.pixels[split..<end] { zone += 1 }
+        if !actual[start..<split].sameBytes(as: expected.pixels[start..<split]) { body += 1 }
+        if !actual[split..<end].sameBytes(as: expected.pixels[split..<end]) { zone += 1 }
     }
     return (body, zone)
 }
@@ -144,12 +138,12 @@ private func stitchAllowingBlankGap(_ vp: ScrollTestViewport, offsets: [Int], ma
     var offset = 0
     while offset < short.count {
         let row = offset..<(offset + rowBytes)
-        if short[row] != long[row] { break }
+        if !short[row].sameBytes(as: long[row]) { break }
         offset += rowBytes
     }
     // 只能在较长的图里删掉全白行。删完后连右缘和固定栏也必须逐像素相同。
     guard long[offset..<(offset + diff)].allSatisfy({ $0 == 255 }),
-          short[offset...] == long[(offset + diff)...] else { return "第 \(offset / rowBytes) 行起有正文或栏边不符" }
+          short[offset...].sameBytes(as: long[(offset + diff)...]) else { return "第 \(offset / rowBytes) 行起有正文或栏边不符" }
     return nil
 }
 
@@ -440,7 +434,7 @@ private func testSparseRecovery(_ page: ScrollTestViewport) {
             }
             let end = obstructed ? 856 : 986
             let expected = page.expected(from: 740, reachedOffset: end)
-            let result = orient(scrollTestImage(expected.pixels, width: page.width, height: expected.height))
+            let result = orient(EffectRaster(width: page.width, height: expected.height, px: expected.pixels).image())
             check(equalPixels(st.finishAndRender(), result),
                   "单像素冲突必须拒绝，完整留白应保住后面的文字，\(axis)，遮挡 \(obstructed)")
         }
@@ -727,7 +721,7 @@ private func testPageCanvasLimits() {
             let bound = down ? 300 : 100
             check(move(bound) == .reachedHeightLimit && st.totalHeightPx == limit, "最后一步只接到像素上限（\(axis)）")
             let expected = vp.expected(from: down ? 200 : 127, reachedOffset: down ? 273 : 200)
-            let expectedImage = oriented(scrollTestImage(expected.pixels, width: w, height: expected.height))
+            let expectedImage = oriented(EffectRaster(width: w, height: expected.height, px: expected.pixels).image())
             let preview = st.renderPreview(crossPx: w, longPx: 600)
             check(equalPixels(preview?.image, expectedImage) && preview?.viewStartPx == (down ? 73 : 0),
                   "上限处的预览、定位框与逐行标准答案一致（\(axis)）")

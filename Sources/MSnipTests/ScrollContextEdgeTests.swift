@@ -53,7 +53,7 @@ private func edgeRows(_ image: CGImage?, equal page: EffectRaster, from: Int, sk
     let out = EffectRaster(image), rb = effectsWidth * 4
     guard from >= 0, from + out.height <= page.height else { return "高度 \(out.height) 超出页面" }
     let bad = (0..<out.height).filter {
-        !out.px[($0 * rb + skip * 4)..<(($0 + 1) * rb)].elementsEqual(page.px[((from + $0) * rb + skip * 4)..<((from + $0 + 1) * rb)])
+        !out.px[($0 * rb + skip * 4)..<(($0 + 1) * rb)].sameBytes(as: page.px[((from + $0) * rb + skip * 4)..<((from + $0 + 1) * rb)])
     }
     return bad.isEmpty ? nil : "\(bad.count) 行与页面不一致（首 \(bad.first!)）"
 }
@@ -537,7 +537,7 @@ private func testVisualRebound() {
                 let out = s.finishAndRender().map(EffectRaster.init)
                 check(out?.height == page.height && (0..<page.height).allSatisfy { y in
                     let i = page.i(0, y), j = page.i(w - 32, y)
-                    return out?.px[i..<j] == page.px[i..<j]
+                    return out?.px[i..<j].sameBytes(as: page.px[i..<j]) == true
                 }, "按停稳帧重接后须保留全部正文像素")
             }
             // 左边几列的细字、滑块旁的刻度和横贯页面的分隔线也都可能是仅存的正文。

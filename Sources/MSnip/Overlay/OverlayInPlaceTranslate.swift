@@ -404,9 +404,7 @@ private enum InPlaceTranslateRenderer {
         scaleFactor: CGFloat = 2.0
     ) -> CGImage? {
         let w = base.width, h = base.height, sc = max(1.0, scaleFactor)
-        let cs = (base.colorSpace?.model == .rgb && base.colorSpace?.supportsOutput == true)
-            ? base.colorSpace!
-            : ColorSpaces.sRGB
+        let cs = ColorSpaces.outputRGB(of: base)
         guard let ctx = CGContext(
             data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
             space: cs, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue

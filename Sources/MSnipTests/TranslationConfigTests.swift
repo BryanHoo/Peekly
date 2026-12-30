@@ -472,11 +472,6 @@ func testTranslationConfigAndModels() {
 
     let pA = TranslationProviderProfile.makePreset(.appleNative)
     let pB = TranslationProviderProfile.makePreset(.openAICompatible, llmPreset: .deepseek)
-    let pC = TranslationProviderProfile.makePreset(.tencent)
-    let pD = TranslationProviderProfile.makePreset(.youdao)
-    let pE = TranslationProviderProfile.makePreset(.googleFree)
-    let pF = TranslationProviderProfile.makePreset(.microsoft)
-    let pG = TranslationProviderProfile.makePreset(.caiyun)
     let parallelCfg = TranslationSettingsConfig(compareProfileIDs: [pA.id, pB.id, pA.id], profiles: [pA, pB])
     parallelCfg.save(to: tmpURL)
     let reloadedPar = TranslationSettingsConfig.load(from: tmpURL)
@@ -492,26 +487,21 @@ func testTranslationConfigAndModels() {
           && sixShort.resultsAreaHeight >= sixShort.perResultCardHeights.reduce(0, +) + 25,
           "6 引擎短译文时每张紧凑卡应≤64pt 且 6 张卡一屏完整放下无需滚动，实际: \(sixShort)")
 
-    // 多引擎对照勾选状态机：默认上限 6 个，单引擎默认回显 1/6、不可取消至 0、2→6 递增、满 6 拦截、退回 1 自动清空 compareIDs
-    let avail = [pA.id, pB.id, pC.id, pD.id, pE.id, pF.id, pG.id]
-    check(CompareEngineSelection.maxParallelCount == 6, "多引擎并行默认上限应提升至 6 个")
-    check(
-        CompareEngineSelection.effectiveSelected(compareIDs: [], activeSingleID: pB.id, availableIDs: avail) == [pB.id],
-        "单引擎态打开对照清单时应默认勾选当前生效引擎（1/6）"
-    )
-    let stayOne = CompareEngineSelection.toggle(profileID: pB.id, compareIDs: [], activeSingleID: pB.id, availableIDs: avail)
-    check(stayOne.activeSingleID == pB.id && stayOne.compareIDs.isEmpty, "仅剩 1 个已选引擎时点击自身不得取消到 0 个")
-    let enterTwo = CompareEngineSelection.toggle(profileID: pA.id, compareIDs: [], activeSingleID: pB.id, availableIDs: avail)
-    check(enterTwo.compareIDs == [pB.id, pA.id], "单引擎态再勾选第 2 个引擎应进入 2 引擎并行对照")
-    let enterThree = CompareEngineSelection.toggle(profileID: pC.id, compareIDs: enterTwo.compareIDs, activeSingleID: enterTwo.activeSingleID, availableIDs: avail)
-    let enterFour = CompareEngineSelection.toggle(profileID: pD.id, compareIDs: enterThree.compareIDs, activeSingleID: enterThree.activeSingleID, availableIDs: avail)
-    let enterFive = CompareEngineSelection.toggle(profileID: pE.id, compareIDs: enterFour.compareIDs, activeSingleID: enterFour.activeSingleID, availableIDs: avail)
-    let enterSix = CompareEngineSelection.toggle(profileID: pF.id, compareIDs: enterFive.compareIDs, activeSingleID: enterFive.activeSingleID, availableIDs: avail)
-    check(enterSix.compareIDs == [pB.id, pA.id, pC.id, pD.id, pE.id, pF.id], "应支持连续勾选至 6 个引擎并行对照")
-    let cappedSeventh = CompareEngineSelection.toggle(profileID: pG.id, compareIDs: enterSix.compareIDs, activeSingleID: enterSix.activeSingleID, availableIDs: avail)
-    check(cappedSeventh.compareIDs == enterSix.compareIDs, "已满 6 个时再点第 7 个不得静默顶掉已有选择")
-    let backToSingle = CompareEngineSelection.toggle(profileID: pB.id, compareIDs: enterTwo.compareIDs, activeSingleID: enterTwo.activeSingleID, availableIDs: avail)
-    check(backToSingle.activeSingleID == pA.id && backToSingle.compareIDs.isEmpty, "从 2 引擎取消勾选剩余 1 个时应自动归一为单引擎态并切换主引擎")
+    // 45d196d：七选一至六的每个合法子集，点任一项后始终保留至少一个，满额不挤走旧选择。
+    let avail = (0..<7).map { _ in UUID() }
+    for mask in 1..<127 {
+        let selected = avail.indices.filter { mask & (1 << $0) != 0 }.map { avail[$0] }
+        let single = selected.first, many = selected.count == 1 ? [] : selected
+        check(CompareEngineSelection.effectiveSelected(compareIDs: many, activeSingleID: single, availableIDs: avail) == selected,
+              "对照勾选回显错误 \(mask)")
+        for id in avail {
+            let next = CompareEngineSelection.toggle(profileID: id, compareIDs: many, activeSingleID: single, availableIDs: avail)
+            let toggled = selected.contains(id) ? selected.filter { $0 != id } : selected + [id]
+            let expected = (1...6).contains(toggled.count) ? toggled : selected
+            check(expected.count == 1 ? next.compareIDs.isEmpty && next.activeSingleID == expected.first : next.compareIDs == expected,
+                  "对照选择数量或顺序错误 \(mask) \(id)")
+        }
+    }
 
     // 11) 鼠标划词悬浮译标：手势过滤、文本有效性校验与贴边坐标计算
     check(SelectionGestureFilter.shouldInspect(dragDistance: 24, durationSeconds: 0.25, clickCount: 1, hasDisqualifyingModifiers: false),

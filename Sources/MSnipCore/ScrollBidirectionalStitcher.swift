@@ -550,7 +550,7 @@ public final class BidirectionalScrollStitcher: @unchecked Sendable {
                     guard tracker.isLocked, !chain.visible, !(above ? c.high : c.low).blanks.isEmpty,
                           abs(measured - proposed) <= tracker.spacingTolerance,
                           measured.signum() == proposed.signum(),
-                          d.matchesPixels(of: edge.digest.sampler, dy: measured,
+                          d.sampler.matchesPixels(of: edge.digest.sampler, dy: measured,
                                           rows: ScrollOverlapVerifier.overlappingRows(rows, dy: measured),
                                           columns: 0..<c.width) else { return nil }
                     proposed = measured

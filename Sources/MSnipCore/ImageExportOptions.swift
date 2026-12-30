@@ -217,7 +217,7 @@ public enum CaptureImageExporter {
         let outW = max(1, Int((CGFloat(cgImage.width) / s).rounded()))
         let outH = max(1, Int((CGFloat(cgImage.height) / s).rounded()))
         guard outW < cgImage.width || outH < cgImage.height else { return (cgImage, s) }
-        let cs = resolvedRGBColorSpace(from: cgImage)
+        let cs = ColorSpaces.rgbOrSRGB(of: cgImage)
         guard let ctx = CGContext(
             data: nil, width: outW, height: outH, bitsPerComponent: 8, bytesPerRow: 0,
             space: cs, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
@@ -284,11 +284,6 @@ public enum CaptureImageExporter {
         return out as Data
     }
 
-    private static func resolvedRGBColorSpace(from image: CGImage) -> CGColorSpace {
-        if let cs = image.colorSpace, cs.model == .rgb { return cs }
-        return ColorSpaces.sRGB
-    }
-
     private static func hasAlphaChannel(_ image: CGImage) -> Bool {
         switch image.alphaInfo {
         case .premultipliedFirst, .premultipliedLast, .first, .last: return true
@@ -298,7 +293,7 @@ public enum CaptureImageExporter {
 
     private static func flattenOntoWhite(_ image: CGImage) -> CGImage? {
         let w = image.width, h = image.height
-        let cs = resolvedRGBColorSpace(from: image)
+        let cs = ColorSpaces.rgbOrSRGB(of: image)
         guard let ctx = CGContext(
             data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
             space: cs, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue

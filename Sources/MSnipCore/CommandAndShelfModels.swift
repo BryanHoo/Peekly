@@ -131,13 +131,16 @@ public enum OCRAutoPresentation {
     /// 识别结果需要对照原图核对：命中表格、行数超限或字数超限（均为 0 时仅看启用项）
     public static func needsReview(text: String, hasTable: Bool, policy: OCRAutoOpenPolicy = .defaultPolicy) -> Bool {
         if policy.openOnTable && hasTable { return true }
-        if policy.maxSilentLines > 0 {
-            let nonEmptyLines = text.splitLines().filter { !$0.allSatisfy(\.isWhitespace) }.count
-            if nonEmptyLines > policy.maxSilentLines { return true }
-        }
-        if policy.maxSilentChars > 0 {
-            let charCount = text.filter { !$0.isWhitespace }.count
-            if charCount > policy.maxSilentChars { return true }
+        guard policy.maxSilentLines > 0 || policy.maxSilentChars > 0 else { return false }
+        // 按 Character 计数，CRLF 只换一次行。每行首个非空白字符才计入行数，任一阈值越界即可停止。
+        var lines = 0, chars = 0, atLineStart = true
+        for ch in text {
+            if ch.isNewline { atLineStart = true }
+            guard !ch.isWhitespace else { continue }
+            if atLineStart { lines += 1; atLineStart = false }
+            chars += 1
+            if policy.maxSilentLines > 0 && lines > policy.maxSilentLines ||
+               policy.maxSilentChars > 0 && chars > policy.maxSilentChars { return true }
         }
         return false
     }

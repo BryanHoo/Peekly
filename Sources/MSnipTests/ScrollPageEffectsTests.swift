@@ -11,10 +11,23 @@ let effectsSpace = CGColorSpace(name: CGColorSpace.sRGB)!
 let effectsWidth = 320
 private let effectsViewport = 260
 
+extension ArraySlice where Element == UInt8 {
+    /// Debug 下逐字节迭代切片很慢。直接比较两段连续的像素字节，保留全部通道和原有的逐行判定。
+    func sameBytes(as other: Self) -> Bool {
+        guard count == other.count else { return false }
+        if isEmpty { return true }
+        return withUnsafeBytes { a in
+            other.withUnsafeBytes { b in memcmp(a.baseAddress!, b.baseAddress!, a.count) == 0 }
+        }
+    }
+}
+
 struct EffectRaster {
     let width: Int, height: Int
     var px: [UInt8]
+}
 
+extension EffectRaster {
     init(width: Int, height: Int, background: CGColor, draw: (CGContext) -> Void = { _ in }) {
         self.width = width; self.height = height
         var buf = [UInt8](repeating: 0, count: width * height * 4)
@@ -36,9 +49,8 @@ struct EffectRaster {
     }
 
     func slice(_ offset: Int, _ h: Int) -> EffectRaster {
-        var r = EffectRaster(width: width, height: h, background: CGColor(gray: 0, alpha: 1))
-        r.px.replaceSubrange(0..<(h * width * 4), with: px[(offset * width * 4)..<((offset + h) * width * 4)])
-        return r
+        // 整段复制已有像素，无需先创建位图并绘制马上会被覆盖的背景。
+        EffectRaster(width: width, height: h, px: Array(px[i(0, offset)..<i(0, offset + h)]))
     }
 
     /// 只比较有页面坐标的区域，切缝两侧的每个原始像素都必须相等。
@@ -46,7 +58,7 @@ struct EffectRaster {
         guard width == page.width, height == page.height else { return false }
         return (rows ?? 0..<height).allSatisfy { y in
             let span = i(columns.lowerBound, y)..<i(columns.upperBound, y)
-            return px[span].elementsEqual(page.px[span])
+            return px[span].sameBytes(as: page.px[span])
         }
     }
 
@@ -157,7 +169,7 @@ private func runEffect(_ s: EffectScenario) -> String? {
     for (i, o) in s.offsets.enumerated() where o == maxO { allowed.append((o - from, frames[i])) }
     let rb = effectsWidth * 4
     func same(_ a: ArraySlice<UInt8>, _ b: ArraySlice<UInt8>) -> Bool {
-        guard s.textMask else { return a.elementsEqual(b) }
+        guard s.textMask else { return a.sameBytes(as: b) }
         var ia = a.startIndex, ib = b.startIndex
         while ia < a.endIndex {
             let da = (Int(a[ia]) * 3 + Int(a[ia + 1]) * 6 + Int(a[ia + 2])) / 10 < 128
@@ -500,7 +512,7 @@ private func testButtonCrossingScroller() {
             let out = EffectRaster(image)
             return rows.allSatisfy { y in
                 let start = page.i(zone - 12, y), limit = page.i(0, y + 1)
-                return out.px[start..<limit].elementsEqual(page.px[start..<limit])
+                return out.px[start..<limit].sameBytes(as: page.px[start..<limit])
             }
         }
         check(clean(s.renderPreview(crossPx: page.width, longPx: page.height)?.image), "预览不应残留被滚动条切开的按钮，向上 \(up)")
@@ -530,7 +542,7 @@ private func testButtonBesideChangingColumn() {
             let out = EffectRaster(image)
             return (160..<(end - 20)).allSatisfy { y in
                 let i = page.i(zone - 6, y), j = page.i(0, y + 1)
-                return out.px[i..<j].elementsEqual(page.px[i..<j])
+                return out.px[i..<j].sameBytes(as: page.px[i..<j])
             }
         }
         check(clean == true, "贴边按钮压在两行圆角上仍应完整修复，向上 \(up)")
@@ -567,7 +579,7 @@ private func testButtonOverScroller(neighbor: Bool = false) {
                 let result = EffectRaster(img)
                 return (180..<end).allSatisfy { y in
                     let i = page.i(neighbor ? x - 6 : x - 15, y), j = page.i(w - 8, y)
-                    return result.px[i..<j].elementsEqual(page.px[i..<j])
+                    return result.px[i..<j].sameBytes(as: page.px[i..<j])
                 }
             }
             check(clean == true, "滑块和按钮相交仍须逐像素修补，向上 \(up)，亮滑块 \(light)，相邻按钮 \(neighbor)")
@@ -595,7 +607,7 @@ private func testButtonNextToInk() {
             let result = EffectRaster(image)
             return (180..<end).allSatisfy { y in
                 let i = page.i(x - zone / 2, y), j = page.i(0, y + 1)
-                return result.px[i..<j] == page.px[i..<j]
+                return result.px[i..<j].sameBytes(as: page.px[i..<j])
             }
         }
         check(clean == true, "贴边按钮附近的正文不应让另一帧的留白冒充按钮，向上 \(up)")
@@ -638,7 +650,7 @@ private func testOverlayOnAnimatedRow() {
                 let out = EffectRaster(image)
                 return (h..<travel).allSatisfy { y in
                     let row = out.px[out.i(24, y)..<out.i(288, y)]
-                    return sources[y].contains { $0.elementsEqual(row) }
+                    return sources[y].contains { $0.sameBytes(as: row) }
                 }
             }
             check(matches(preview()), "消除浮钮时预览正文不能混用不同帧的高亮，按钮 \(button) 步长 \(distance) 向上 \(up)")

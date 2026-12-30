@@ -9,6 +9,12 @@ public enum ColorSpaces {
         if let cs = image.colorSpace, cs.model == .rgb { return cs }
         return sRGB
     }
+
+    /// 重新栅格化时目标色域还须允许输出。仅需保留输入色域的路径沿用 rgbOrSRGB。
+    package static func outputRGB(of image: CGImage) -> CGColorSpace {
+        let space = rgbOrSRGB(of: image)
+        return space.supportsOutput ? space : sRGB
+    }
 }
 
 /// 八向缩放控制柄（用于选区与矩形/椭圆类标注对象）
@@ -414,14 +420,12 @@ public final class PixelSampler: @unchecked Sendable {
     public let width: Int
     public let height: Int
     private let bytesPerRow: Int
-    private let bytesPerPixel: Int
     private let rIdx: Int
     private let gIdx: Int
     private let bIdx: Int
     private let data: CFData?
     private let ownedPtr: UnsafeMutablePointer<UInt8>?
     private let ptr: UnsafePointer<UInt8>?
-    private let byteLength: Int
 
     deinit { ownedPtr?.deallocate() }
 
@@ -444,11 +448,8 @@ public final class PixelSampler: @unchecked Sendable {
         if canDirectRead,
            let cfData = cgImage.dataProvider?.data,
            CFDataGetLength(cfData) >= (h - 1) * cgImage.bytesPerRow + w * 4 {
-            let directCS = (cgImage.colorSpace?.model == .rgb && cgImage.colorSpace?.supportsOutput == true)
-                ? cgImage.colorSpace! : ColorSpaces.sRGB
-            self.samplingColorSpace = directCS
+            self.samplingColorSpace = ColorSpaces.outputRGB(of: cgImage)
             self.bytesPerRow = cgImage.bytesPerRow
-            self.bytesPerPixel = 4
             let isLittle32 = (byteOrder == CGBitmapInfo.byteOrder32Little.rawValue)
             let alpha = CGImageAlphaInfo(rawValue: info.rawValue & CGBitmapInfo.alphaInfoMask.rawValue)
             let alphaFirst = (alpha == .premultipliedFirst || alpha == .first || alpha == .noneSkipFirst)
@@ -462,7 +463,6 @@ public final class PixelSampler: @unchecked Sendable {
             self.data = cfData
             self.ownedPtr = nil
             self.ptr = CFDataGetBytePtr(cfData)
-            self.byteLength = CFDataGetLength(cfData)
             return
         }
 
@@ -470,10 +470,9 @@ public final class PixelSampler: @unchecked Sendable {
         let cs = ColorSpaces.sRGB
         self.samplingColorSpace = cs
         self.data = nil
-        self.bytesPerPixel = 4
         self.rIdx = 0; self.gIdx = 1; self.bIdx = 2
         guard w > 0, h > 0 else {
-            self.bytesPerRow = 0; self.ownedPtr = nil; self.ptr = nil; self.byteLength = 0
+            self.bytesPerRow = 0; self.ownedPtr = nil; self.ptr = nil
             return
         }
         let bpr = w * 4
@@ -488,20 +487,36 @@ public final class PixelSampler: @unchecked Sendable {
             ctx.draw(cgImage, in: CGRect(x: 0, y: 0, width: w, height: h))
         }
         self.bytesPerRow = bpr
-        self.byteLength = totalBytes
         self.ownedPtr = rawPtr
         self.ptr = UnsafePointer(rawPtr)
     }
 
     /// 零分配安全读取物理像素 `(px, py)`（左上角为原点）的 RGB 分量 (0...255)
-    // 让优化器按调用点决定是否内联，避免在每个取色位置重复展开边界检查。
+    @inline(__always)
     public func sampleRGB(px: Int, py: Int) -> (Int, Int, Int) {
-        guard let ptr, width > 0, height > 0 else { return (128, 128, 128) }
+        guard let ptr else { return (128, 128, 128) }
+        // 初始化时已验证直读缓冲覆盖最后一个像素，回退栅格也固定为每像素 4 字节。
+        // 两条路径都只在宽高有效时提供指针，逐点只需夹紧坐标，行尾填充仍按原行距跳过。
         let cx = min(max(0, px), width - 1)
         let cy = min(max(0, py), height - 1)
-        let offset = cy * bytesPerRow + cx * bytesPerPixel
-        guard offset >= 0, offset + 3 < byteLength else { return (128, 128, 128) }
-        return (Int(ptr[offset + rIdx]), Int(ptr[offset + gIdx]), Int(ptr[offset + bIdx]))
+        let pixel = ptr.advanced(by: cy * bytesPerRow + cx * 4)
+        return (Int(pixel[rIdx]), Int(pixel[gIdx]), Int(pixel[bIdx]))
+    }
+
+    /// 长截图回看、补拍和断点重连必须逐像素核准。只有行内 RGB 字节布局相同且整段相等才可跳过逐点检查。
+    /// 行尾填充不参与比较。透明度、占位字节不同或通道顺序不同时，仍以原来的 RGB 三元组为准。
+    package func matchesPixels(of other: PixelSampler, dy: Int, rows: Range<Int>, columns: Range<Int>) -> Bool {
+        guard !rows.isEmpty, !columns.isEmpty, rows.lowerBound >= 0, rows.upperBound <= height,
+              dy >= -rows.lowerBound, dy <= other.height - rows.upperBound,
+              columns.lowerBound >= 0, columns.upperBound <= min(width, other.width) else { return false }
+        let sameLayout = rIdx == other.rIdx && gIdx == other.gIdx && bIdx == other.bIdx
+        let start = columns.lowerBound * 4, length = columns.count * 4
+        for y in rows {
+            if sameLayout, let ptr, let ref = other.ptr,
+               memcmp(ptr + y * bytesPerRow + start, ref + (y + dy) * other.bytesPerRow + start, length) == 0 { continue }
+            for x in columns where sampleRGB(px: x, py: y) != other.sampleRGB(px: x, py: y + dy) { return false }
+        }
+        return true
     }
 
     /// 按物理像素坐标 `(px, py)`（左上角为原点）读取与缓冲字节完全匹配色域的 `CGColor`

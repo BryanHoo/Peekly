@@ -16,9 +16,7 @@ private struct TrackerViewport {
                 bytes[i] = color; bytes[i + 1] = color; bytes[i + 2] = color
             }
         }
-        return CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: width * 4,
-                       space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
-                       provider: CGDataProvider(data: Data(bytes) as CFData)!, decode: nil, shouldInterpolate: false, intent: .defaultIntent)!
+        return EffectRaster(width: width, height: height, px: bytes).image()
     }
 
     /// 相邻两行物理像素相同。窄列中每两行的图案来自页内行号，其他列留白。
@@ -227,7 +225,7 @@ private func testWideOverlapAtViewportEdge() {
                 let out = EffectRaster(image)
                 return (0..<page.height).allSatisfy { y in
                     let lo = page.i(124, y), hi = page.i(w, y)
-                    return out.px[lo..<hi] == page.px[lo..<hi]
+                    return out.px[lo..<hi].sameBytes(as: page.px[lo..<hi])
                 }
             }
             check(intact == true, "快甩时被页脚推挤的目录不能压过完整正文，向上 \(up)，起步 \(smallStart)")

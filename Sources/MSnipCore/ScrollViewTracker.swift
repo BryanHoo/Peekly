@@ -118,14 +118,14 @@ struct ScrollViewTracker {
         let columns = 0..<canvas.width
         var rows = body
         func changed(_ y: Int) -> Bool {
-            image.rows.indices.contains(y) && !first.digest.matchesPixels(
+            image.rows.indices.contains(y) && !first.digest.sampler.matchesPixels(
                 of: last.digest.sampler, dy: 0, rows: y..<(y + 1), columns: columns)
         }
         // 行特征做过平滑。边上实际发生变化的一行也要核对，不能丢掉仅剩的一行笔画。
         if changed(body.lowerBound - 1) { rows = (body.lowerBound - 1)..<rows.upperBound }
         if changed(body.upperBound) { rows = rows.lowerBound..<(body.upperBound + 1) }
         func matches(_ a: ScrollFrameDigest, _ b: ScrollFrameDigest, _ dy: Int) -> Bool {
-            b.matchesPixels(of: a.sampler, dy: dy, rows: ScrollOverlapVerifier.overlappingRows(rows, dy: dy),
+            b.sampler.matchesPixels(of: a.sampler, dy: dy, rows: ScrollOverlapVerifier.overlappingRows(rows, dy: dy),
                             columns: columns)
         }
         let down = step > 0

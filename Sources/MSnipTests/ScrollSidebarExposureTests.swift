@@ -44,9 +44,7 @@ private struct BridgePage {
                 bytes[i] = p; bytes[i + 1] = p; bytes[i + 2] = p
             }
         }
-        return CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: width * 4,
-                       space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
-                       provider: CGDataProvider(data: Data(bytes) as CFData)!, decode: nil, shouldInterpolate: false, intent: .defaultIntent)!
+        return EffectRaster(width: width, height: height, px: bytes).image()
     }
 }
 
@@ -70,7 +68,7 @@ func testScrollSidebarExposure() {
             let exact = (0..<expected).allSatisfy { y in
                 let i = page.article.indices.first { (page.article[$0]..<(page.article[$0] + page.height)).contains(y) }!
                 let dst = actual.i(0, y), src = originals[i].i(0, y - page.article[i]), bytes = page.width * 4
-                return actual.px[dst..<(dst+bytes)].elementsEqual(originals[i].px[src..<(src+bytes)])
+                return actual.px[dst..<(dst+bytes)].sameBytes(as: originals[i].px[src..<(src+bytes)])
             }
             check(exact, "侧栏 \(contents) mirror=\(mirrored) 的整幅 RGBA 应与页面自然曝光一致")
         }

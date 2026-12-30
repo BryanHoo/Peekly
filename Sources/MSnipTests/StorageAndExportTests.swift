@@ -149,14 +149,19 @@ func testStorageAndExportFailures() {
           "读取失败后保存无关字段不删除唯一密钥")
     check(TranslationSettingsConfig.load(from: url, secretStore: vault).profiles[0].apiKey == "fixture-key",
           "下次读取应能恢复密钥")
-    let second = TranslationProviderProfile.makePreset(.openAICompatible)
     cfg.profiles[0].apiKey = "updated-key"
-    cfg.profiles.append(second)
-    cfg.profiles[1].apiKey = "second-key"
-    vault.refusedWrite = "translation.profile.\(second.id.uuidString)"
     let saved = try? Data(contentsOf: url)
-    check(original != nil && !cfg.save(to: url, secretStore: vault) && vault.entries[account] == "fixture-key"
-          && (try? Data(contentsOf: url)) == saved, "多条凭据部分写入失败须回滚")
+    // 009cb13、5281620：同时更新旧凭据和添加新凭据。任一项失败后，文件与整个仓都必须恢复原值。
+    for i in 1...3 {
+        var next = TranslationProviderProfile.makePreset(.openAICompatible)
+        next.apiKey = "fixture-\(i)"
+        cfg.profiles.append(next)
+        for profile in cfg.profiles {
+            vault.refusedWrite = "translation.profile.\(profile.id.uuidString)"
+            check(saved != nil && !cfg.save(to: url, secretStore: vault) && vault.entries == [account: "fixture-key"]
+                  && (try? Data(contentsOf: url)) == saved, "凭据部分写入失败须回滚 \(i) \(profile.id)")
+        }
+    }
     var ocr = OCRRecognitionConfig()
     ocr.baiduSecretKey = "ocr-fixture"
     let ocrURL = dir.appendingPathComponent("ocr.json")

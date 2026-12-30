@@ -49,7 +49,7 @@ private func runContext(_ s: ContextScenario) -> String? {
     guard out.height == height else { return "高度 \(out.height)，应为 \(height)（对齐用的行 \(stitcher.contextRows.map { "\($0)" } ?? "无")）" }
     guard preview?.viewLengthPx == s.selection.count else { return "预览定位框高 \(preview?.viewLengthPx ?? -1)，应为选区高 \(s.selection.count)" }
     let rb = effectsWidth * 4
-    let bad = (0..<height).filter { !out.px[($0 * rb)..<(($0 + 1) * rb)].elementsEqual(s.page.px[((from + $0) * rb)..<((from + $0 + 1) * rb)]) }
+    let bad = (0..<height).filter { !out.px[($0 * rb)..<(($0 + 1) * rb)].sameBytes(as: s.page.px[((from + $0) * rb)..<((from + $0 + 1) * rb)]) }
     return bad.isEmpty ? nil : "长图与整页不一致 \(bad.count) 行（首 \(bad.first!)，对齐用的行 \(stitcher.contextRows.map { "\($0)" } ?? "无")）"
 }
 
@@ -366,7 +366,7 @@ private func testCroppedColorLandmarks() {
         let wrong = (0..<out.height).first { row in
             !frames.contains { source in
                 let y = first + row - source.top
-                return (0..<h).contains(y) && out.px[(row * pitch)..<((row + 1) * pitch)].elementsEqual(source.image.px[(y * pitch)..<((y + 1) * pitch)])
+                return (0..<h).contains(y) && out.px[(row * pitch)..<((row + 1) * pitch)].sameBytes(as: source.image.px[(y * pitch)..<((y + 1) * pitch)])
             }
         }
         check(wrong == nil, "裁窄取景逐整行核对同坐标原帧：\(effect) \(wrong as Any)")
@@ -610,7 +610,7 @@ private func testWideContextTracks() {
         let out = EffectRaster(image), x0 = sidebar ? 72 : 0
         let bad = (0..<expectedH).first { y in
             let o = out.i(x0, y), p = page.i(x0, first + selY + y), n = (w - x0) * 4
-            return !out.px[o..<(o + n)].elementsEqual(page.px[p..<(p + n)])
+            return !out.px[o..<(o + n)].sameBytes(as: page.px[p..<(p + n)])
         }
         check(bad == nil, "\(sidebar ? "目录网页" : "终端")正文逐像素与原页一致（首个错行 \(bad ?? -1)）")
         check(preview?.viewLengthPx == selH && preview?.viewStartPx == offsets.last! - first, "宽步长后的定位框在选区对应的位置")
@@ -700,7 +700,7 @@ private func testRetinaPanelBoundary() {
     func firstDifference(in columns: Range<Int>) -> Int? {
         (titleRows.upperBound..<end).first { y in
             let pixels = out.i(columns.lowerBound, y)..<out.i(columns.upperBound, y)
-            return !out.px[pixels].elementsEqual(page.px[pixels])
+            return !out.px[pixels].sameBytes(as: page.px[pixels])
         }
     }
     let firstCellEnd = stripe.lowerBound + 4
@@ -741,7 +741,7 @@ private func testTopSeparatorDonors() {
         let out = EffectRaster(image)
         let bad = (62..<height).first { y in
             let pixels = out.i(stripe.lowerBound, y)..<out.i(stripe.upperBound, y)
-            return !out.px[pixels].elementsEqual(page.px[pixels])
+            return !out.px[pixels].sameBytes(as: page.px[pixels])
         }
         let region = fixed ? "固定顶栏下的正文" : "等高表格内仅在下一帧露出的正文"
         check(bad == nil, "\(region)应与源图逐像素一致，首错行 \(bad ?? -1)")
@@ -773,7 +773,7 @@ private func testSelectedExposureAtSeam() {
         let result = EffectRaster(img)
         let matchesSelection = offsets.allSatisfy { offset in
             let a = result.i(0, offset), b = page.i(0, offset + selection.lowerBound), count = selection.count * width * 4
-            return result.px[a..<(a + count)].elementsEqual(page.px[b..<(b + count)])
+            return result.px[a..<(a + count)].sameBytes(as: page.px[b..<(b + count)])
         }
         check(matchesSelection, "选区内清晰可见的行应逐像素保留，轨迹首帧为 \(offsets[0])")
     }

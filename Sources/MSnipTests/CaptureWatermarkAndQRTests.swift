@@ -345,15 +345,19 @@ private func testOverlaySidePanels() {
     check(left.maxX == right.minX - 10 && left.maxY <= aboveBar.minY - 8 && safe.contains(left),
           "选区贴右下角时左侧竖条要避开上方工具栏和 Dock")
 
-    for selection in [top, right] {
+    // 7f692f7：扫描屏幕上下边缘，包含主栏被安全边界夹住的位置。
+    let alongEdges = stride(from: 0, through: 710, by: 10).flatMap { offset in
+        [top.offsetBy(dx: CGFloat(offset), dy: 0), right.offsetBy(dx: -CGFloat(offset), dy: 0)]
+    }
+    for selection in alongEdges {
         var automatic = positioned(selection, [])
         let origin = automatic.automaticOrigin(size: bar.size, showPills: true)
         let primary = CGRect(origin: origin, size: bar.size)
         automatic.obstacles = [primary]
         let side = automatic.pills()
         check(safe.contains(primary) && safe.contains(side) && !side.intersects(primary),
-              "贴边时主栏须给竖条留足位置")
-        check(side.minY < selection.maxY && side.maxY > selection.minY, "贴边时竖条应紧靠选区，不能隔着主栏")
+              "贴边时主栏须给竖条留足位置 \(selection)")
+        check(side.minY < selection.maxY && side.maxY > selection.minY, "贴边时竖条应紧靠选区，不能隔着主栏 \(selection)")
     }
     check(stacked.automaticOrigin(size: bar.size, showPills: false) == topBar.origin, "录屏不显示竖条，无需预留空间")
 

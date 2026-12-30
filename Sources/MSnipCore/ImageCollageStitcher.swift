@@ -104,7 +104,7 @@ public enum CollageExportSizing {
     public static func resized(_ image: CGImage, scale: Double?) -> CGImage {
         let size = scaledSize(width: image.width, height: image.height, scale: scale)
         guard size.width != image.width || size.height != image.height else { return image }
-        let cs = (image.colorSpace?.model == .rgb) ? image.colorSpace! : ColorSpaces.sRGB
+        let cs = ColorSpaces.rgbOrSRGB(of: image)
         guard let ctx = CGContext(data: nil, width: size.width, height: size.height, bitsPerComponent: 8, bytesPerRow: 0,
                                   space: cs, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return image }
         ctx.interpolationQuality = .high
@@ -130,7 +130,7 @@ public enum ImageCollageStitcher {
             gapPx: gapPx, padPx: padPx, cornerRadiusPx: cornerRadiusPx,
             background: .lightGray, customBackgroundColor: background
         )
-        return stitch(images: valid, options: opts, maxRefSide: 2400)
+        return stitchCore(images: valid, options: opts, maxRefSide: 2400)
     }
 
     public static func stitch(images: [CGImage], options: CollageOptions, maxRefSide: Int = 2400) -> CGImage? {
@@ -152,8 +152,7 @@ public enum ImageCollageStitcher {
         let canvasW = placements.canvasW, canvasH = placements.canvasH
         guard canvasW > 0, canvasH > 0, canvasW <= 20_000, canvasH <= 24_000 else { return nil }
 
-        let cs: CGColorSpace = (valid[0].colorSpace?.model == .rgb && valid[0].colorSpace?.supportsOutput == true)
-            ? valid[0].colorSpace! : ColorSpaces.sRGB
+        let cs = ColorSpaces.outputRGB(of: valid[0])
         guard let ctx = CGContext(
             data: nil, width: canvasW, height: canvasH, bitsPerComponent: 8, bytesPerRow: canvasW * 4,
             space: cs, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue

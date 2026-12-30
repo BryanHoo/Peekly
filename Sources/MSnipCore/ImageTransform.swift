@@ -5,69 +5,42 @@ import ImageIO
 
 /// 无损像素几何变换与多贴图边缘磁吸对齐纯算法库（保留原生 Display P3 / RGB ICC 色彩空间）
 public enum ImageTransform {
-    /// 将 `CGImage.cropping(to:)` 子图拷贝为独立紧致内存缓冲，避免小截图强引用整块 5K 全屏 `CGDataProvider`（保留原生色域）
+    /// 四种变换都按物理像素重绘，旋转时交换画布宽高，保留原图可输出的色域。
+    private static func transformed(_ image: CGImage, width: Int, height: Int, prepare: (CGContext) -> Void) -> CGImage? {
+        guard width > 0, height > 0, let ctx = CGContext(
+            data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+            space: ColorSpaces.outputRGB(of: image), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else { return nil }
+        ctx.interpolationQuality = .none
+        prepare(ctx)
+        ctx.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        return ctx.makeImage()
+    }
+
+    /// 拷贝裁剪子图，避免小截图强引用整块全屏缓冲。分配失败时保留原图。
     public static func detachedCopy(_ image: CGImage) -> CGImage {
-        let w = image.width, h = image.height
-        guard w > 0, h > 0,
-              let ctx = CGContext(
-                  data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
-                  space: resolvedOutputColorSpace(for: image),
-                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-              ) else { return image }
-        ctx.interpolationQuality = .none
-        ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
-        return ctx.makeImage() ?? image
+        transformed(image, width: image.width, height: image.height) { _ in } ?? image
     }
 
-    /// 顺时针无损旋转 90°（精确交换宽高物理像素，零插值模糊）
     public static func rotateClockwise90(_ image: CGImage) -> CGImage? {
-        let srcW = image.width, srcH = image.height
-        guard srcW > 0, srcH > 0 else { return nil }
-        let dstW = srcH, dstH = srcW
-        let cs = resolvedOutputColorSpace(for: image)
-        guard let ctx = CGContext(
-            data: nil, width: dstW, height: dstH, bitsPerComponent: 8, bytesPerRow: 0,
-            space: cs, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-        ) else { return nil }
-        ctx.interpolationQuality = .none
-        // CoreGraphics 左下角原点下：旋转 -90° 后平移 (0, dstH) 使原图左上角落至新图右上角
-        ctx.translateBy(x: 0, y: CGFloat(dstH))
-        ctx.rotate(by: -.pi / 2.0)
-        ctx.draw(image, in: CGRect(x: 0, y: 0, width: srcW, height: srcH))
-        return ctx.makeImage()
+        transformed(image, width: image.height, height: image.width) { ctx in
+            ctx.translateBy(x: 0, y: CGFloat(image.width))
+            ctx.rotate(by: -.pi / 2)
+        }
     }
 
-    /// 逆时针无损旋转 90°（与 `rotateClockwise90` 互为严格像素逆变换）
     public static func rotateCounterClockwise90(_ image: CGImage) -> CGImage? {
-        let srcW = image.width, srcH = image.height
-        guard srcW > 0, srcH > 0 else { return nil }
-        let dstW = srcH, dstH = srcW
-        let cs = resolvedOutputColorSpace(for: image)
-        guard let ctx = CGContext(
-            data: nil, width: dstW, height: dstH, bitsPerComponent: 8, bytesPerRow: 0,
-            space: cs, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-        ) else { return nil }
-        ctx.interpolationQuality = .none
-        ctx.translateBy(x: CGFloat(dstW), y: 0)
-        ctx.rotate(by: .pi / 2.0)
-        ctx.draw(image, in: CGRect(x: 0, y: 0, width: srcW, height: srcH))
-        return ctx.makeImage()
+        transformed(image, width: image.height, height: image.width) { ctx in
+            ctx.translateBy(x: CGFloat(image.height), y: 0)
+            ctx.rotate(by: .pi / 2)
+        }
     }
 
-    /// 水平镜像翻转（零插值模糊）
     public static func flipHorizontal(_ image: CGImage) -> CGImage? {
-        let w = image.width, h = image.height
-        guard w > 0, h > 0 else { return nil }
-        let cs = resolvedOutputColorSpace(for: image)
-        guard let ctx = CGContext(
-            data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
-            space: cs, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-        ) else { return nil }
-        ctx.interpolationQuality = .none
-        ctx.translateBy(x: CGFloat(w), y: 0)
-        ctx.scaleBy(x: -1, y: 1)
-        ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
-        return ctx.makeImage()
+        transformed(image, width: image.width, height: image.height) { ctx in
+            ctx.translateBy(x: CGFloat(image.width), y: 0)
+            ctx.scaleBy(x: -1, y: 1)
+        }
     }
 
     /// 计算多贴图窗口拖动时的边缘磁吸位置（独立对齐 X/Y 轴上的兄弟贴图边与屏幕可视区域边）
@@ -79,34 +52,25 @@ public enum ImageTransform {
         threshold: CGFloat = 8.0
     ) -> CGPoint {
         guard threshold > 0 else { return proposed }
-        var xTargets: [CGFloat] = [visibleBounds.minX, visibleBounds.maxX]
-        var yTargets: [CGFloat] = [visibleBounds.minY, visibleBounds.maxY]
-        for sib in siblingFrames {
-            xTargets.append(contentsOf: [sib.minX, sib.maxX])
-            yTargets.append(contentsOf: [sib.minY, sib.maxY])
+        // 同距时仍优先屏幕、再按贴图顺序取第一条边。拖动期间不为每一帧构造两组边缘数组。
+        func snapped(_ origin: CGFloat, _ length: CGFloat, edges: (CGRect) -> (CGFloat, CGFloat)) -> CGFloat {
+            var best: CGFloat = 0, limit = threshold + 0.001
+            func consider(_ distance: CGFloat) {
+                if abs(distance) < limit { limit = abs(distance); best = distance }
+            }
+            func align(_ rect: CGRect) {
+                let (lo, hi) = edges(rect)
+                consider(lo - origin)
+                consider(lo - (origin + length))
+                consider(hi - origin)
+                consider(hi - (origin + length))
+            }
+            align(visibleBounds)
+            for rect in siblingFrames { align(rect) }
+            return origin + best
         }
-
-        var bestDx: CGFloat = 0
-        var minAbsDx = threshold + 0.001
-        let curMinX = proposed.x, curMaxX = proposed.x + size.width
-        for tx in xTargets {
-            let dLeft = tx - curMinX
-            if abs(dLeft) < minAbsDx { minAbsDx = abs(dLeft); bestDx = dLeft }
-            let dRight = tx - curMaxX
-            if abs(dRight) < minAbsDx { minAbsDx = abs(dRight); bestDx = dRight }
-        }
-
-        var bestDy: CGFloat = 0
-        var minAbsDy = threshold + 0.001
-        let curMinY = proposed.y, curMaxY = proposed.y + size.height
-        for ty in yTargets {
-            let dBottom = ty - curMinY
-            if abs(dBottom) < minAbsDy { minAbsDy = abs(dBottom); bestDy = dBottom }
-            let dTop = ty - curMaxY
-            if abs(dTop) < minAbsDy { minAbsDy = abs(dTop); bestDy = dTop }
-        }
-
-        return CGPoint(x: proposed.x + bestDx, y: proposed.y + bestDy)
+        return CGPoint(x: snapped(proposed.x, size.width) { ($0.minX, $0.maxX) },
+                       y: snapped(proposed.y, size.height) { ($0.minY, $0.maxY) })
     }
 
     /// 方向键微移贴图后的目标图像原点（AppKit 全局左下角坐标系）：
@@ -324,11 +288,6 @@ public enum ImageTransform {
         let ratio = CGFloat(avgR / max(1.0, maxPossibleR))
         return ratio >= 0.008 ? min(1.0, ratio) : 0
     }
-
-    private static func resolvedOutputColorSpace(for image: CGImage) -> CGColorSpace {
-        if let cs = image.colorSpace, cs.model == .rgb, cs.supportsOutput { return cs }
-        return ColorSpaces.sRGB
-    }
 }
 
 /// 贴图窗口 8 向边角缩放热区枚举（采用 macOS 窗口标准左下角原点坐标系：`+Y` 朝上）
@@ -368,24 +327,16 @@ public enum PinResizeEdge: CaseIterable, Equatable, Sendable {
                 if angle > (.pi * 0.5 - edgeArc) { return q.vert }
                 return q.corner
             }
-            let dL = point.x - bounds.minX, dR = bounds.maxX - point.x
-            let dB = point.y - bounds.minY, dT = bounds.maxY - point.y
-            if dL <= c && dT <= c && (dL <= e || dT <= e) { return .topLeft }
-            if dR <= c && dT <= c && (dR <= e || dT <= e) { return .topRight }
-            if dL <= c && dB <= c && (dL <= e || dB <= e) { return .bottomLeft }
-            if dR <= c && dB <= c && (dR <= e || dB <= e) { return .bottomRight }
-            if dL <= e { return .left }
-            if dR <= e { return .right }
-            if dT <= e { return .top }
-            if dB <= e { return .bottom }
-            return nil
         }
         let dL = point.x - bounds.minX, dR = bounds.maxX - point.x
         let dB = point.y - bounds.minY, dT = bounds.maxY - point.y
-        if dL <= c && dT <= c { return .topLeft }
-        if dR <= c && dT <= c { return .topRight }
-        if dL <= c && dB <= c { return .bottomLeft }
-        if dR <= c && dB <= c { return .bottomRight }
+        func corner(_ x: CGFloat, _ y: CGFloat) -> Bool {
+            x <= c && y <= c && (r <= 2 || x <= e || y <= e)
+        }
+        if corner(dL, dT) { return .topLeft }
+        if corner(dR, dT) { return .topRight }
+        if corner(dL, dB) { return .bottomLeft }
+        if corner(dR, dB) { return .bottomRight }
         if dL <= e { return .left }
         if dR <= e { return .right }
         if dT <= e { return .top }

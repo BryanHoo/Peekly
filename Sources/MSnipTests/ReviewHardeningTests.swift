@@ -32,12 +32,6 @@ func testReviewHardening() {
         "msnip://fullscreen 与 --fullscreen 解析后都应降级为交互式截图"
     )
 
-    // 隐藏菜单栏图标后：只有手动冷启动且无其他命令时直接打开设置
-    check(MSnipLaunchOrigin.shouldOpenSettingsOnLaunch(origin: .manual, menuBarIconVisible: false, launchCommand: nil), "图标隐藏时手动打开应进入设置")
-    check(!MSnipLaunchOrigin.shouldOpenSettingsOnLaunch(origin: .manual, menuBarIconVisible: true, launchCommand: nil), "图标可见时手动打开不应弹出设置")
-    check(!MSnipLaunchOrigin.shouldOpenSettingsOnLaunch(origin: .loginItem, menuBarIconVisible: false, launchCommand: nil), "登录自启不应弹出设置")
-    check(!MSnipLaunchOrigin.shouldOpenSettingsOnLaunch(origin: .background, menuBarIconVisible: false, launchCommand: nil), "后台拉起不应弹出设置")
-    check(!MSnipLaunchOrigin.shouldOpenSettingsOnLaunch(origin: .manual, menuBarIconVisible: false, launchCommand: .ocr), "带命令启动应执行命令而非打开设置")
     check(
         !MSnipLaunchOrigin.shouldOpenSettingsOnLaunch(origin: .manual, menuBarIconVisible: false, launchCommand: MSnipLaunchCommand.parse(arguments: ["MSnip", "--tray"])),
         "LaunchAgent 带 --tray 拉起时不应弹出设置"

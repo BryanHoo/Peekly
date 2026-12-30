@@ -219,7 +219,7 @@ private func testResumeAfterLocalMotion() {
             let output = EffectRaster(orient(result))
             check((0..<output.height).allSatisfy { y in
                 let lo = output.i(y < start + 416 ? w / 2 : 0, y), hi = output.i(0, y + 1)
-                return output.px[lo..<hi].elementsEqual(changed.px[lo..<hi])
+                return output.px[lo..<hi].sameBytes(as: changed.px[lo..<hi])
             }, "演示外正文应逐行保留，向上 \(up)")
         }
     }

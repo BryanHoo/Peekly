@@ -56,7 +56,7 @@ func testScrollPanelCoverage() {
         check(result.matches(page, columns: left..<right), "两侧固定栏不能改动正文列")
         if card {
             let end = frame(last, card: true)
-            check(result.px.suffix((height - cardY) * width * 4).elementsEqual(end.px[end.i(0, cardY)...]),
+            check(result.px.suffix((height - cardY) * width * 4).sameBytes(as: end.px[end.i(0, cardY)...]),
                   "末帧底部卡片及旁边正文应与原帧逐像素一致")
         }
     }
@@ -286,7 +286,7 @@ private func testTallDockedCard() {
         let out = EffectRaster(image), end = frame(last)
         check(out.matches(page, columns: 0..<edge), "跨过贴底卡片后正文不能重复，向上 \(up)")
         let i = end.i(0, card), j = out.i(0, last + card)
-        check(out.px[j...] == end.px[i...], "最末帧的卡片应保留，向上 \(up)")
+        check(out.px[j...].sameBytes(as: end.px[i...]), "最末帧的卡片应保留，向上 \(up)")
     }
 }
 
@@ -410,7 +410,7 @@ private func testControlNearEnd() {
                 let ref = button ? expected : page
                 let i = out.i(570, y), j = ref.i(570, button ? iconY + y - start : y)
                 let n = (w - 570) * 4
-                return out.px[i..<(i + n)].elementsEqual(ref.px[j..<(j + n)])
+                return out.px[i..<(i + n)].sameBytes(as: ref.px[j..<(j + n)])
             }
         }
         check(same(iconY) || same(end + iconY), "贴边按钮只留一份完整原图，向上 \(above)，细线 \(detailed)")
@@ -584,7 +584,7 @@ private func testLateBannerAcrossPanels() {
         guard let img, img.height == offset + h else { check(false, "\(label)应接到最后一帧"); return }
         let result = EffectRaster(img), source = frame(offset, banner: true)
         let cut = source.i(0, shadow), end = source.px.count
-        check(result.px.suffix(end - cut).elementsEqual(source.px[cut..<end]), "\(label)应逐像素保留横幅、阴影和两侧按钮")
+        check(result.px.suffix(end - cut).sameBytes(as: source.px[cut..<end]), "\(label)应逐像素保留横幅、阴影和两侧按钮")
         check(result.matches(page.slice(0, offset + h), columns: left..<right, rows: 0..<(offset + shadow)),
               "\(label)横幅以上的正文应保留原图")
     }

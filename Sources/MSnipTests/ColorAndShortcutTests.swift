@@ -138,13 +138,24 @@ func testShortcutPresetsOverridesAndCanvasSwap() {
         check(Set(bound).count == bound.count, "预设 \(preset.rawValue) 内部默认热键不得重复")
     }
     check(GlobalHotKeyAction.allCases.contains(.delayedCapture) && GlobalHotKeyAction.allCases.contains(.fullScreenCapture) && GlobalHotKeyAction.allCases.contains(.textTranslate), "全局热键列表应包含延时截图、截取当前全屏与文本翻译")
-    // 升级时新增的「文本翻译」默认键若已被用户自定义给别的动作（F4 给公式识别），文本翻译设为未绑定，原快捷键不受影响
-    let f4 = HotKeyPreset.fnKeys.defaultCombo(for: .textTranslate)!
-    let clashed = HotKeyBindingOverride.disablingClashingNewDefaults([GlobalHotKeyAction.latex.rawValue: .custom(f4)], preset: .fnKeys, newActions: [.textTranslate])
-    check(clashed[GlobalHotKeyAction.textTranslate.rawValue] == .disabled && clashed[GlobalHotKeyAction.latex.rawValue] == .custom(f4), "新动作默认键与自定义快捷键冲突时设为未绑定")
-    check(HotKeyBindingOverride.disablingClashingNewDefaults([:], preset: .fnKeys, newActions: [.textTranslate]).isEmpty, "没有冲突时新动作沿用预设默认键")
-    let chosen = HotKeyBindingOverride.disablingClashingNewDefaults([GlobalHotKeyAction.textTranslate.rawValue: .custom(f4), GlobalHotKeyAction.latex.rawValue: .custom(f4)], preset: .fnKeys, newActions: [.textTranslate])
-    check(chosen[GlobalHotKeyAction.textTranslate.rawValue] == .custom(f4), "用户自己为新动作选过的键不被改动")
+    // 5d92889：四套预设分别升级，冲突只禁用尚未配置的新动作，重复升级不改变用户设置。
+    let additions: [GlobalHotKeyAction] = [.textTranslate, .translateReplace]
+    for preset in HotKeyPreset.allCases {
+        func migrate(_ input: [String: HotKeyBindingOverride]) -> [String: HotKeyBindingOverride] {
+            HotKeyBindingOverride.disablingClashingNewDefaults(input, preset: preset, newActions: additions)
+        }
+        check(migrate([:]).isEmpty, "无冲突时沿用预设 \(preset)")
+        for action in additions {
+            let custom = HotKeyBindingOverride.custom(preset.defaultCombo(for: action)!)
+            let old = [GlobalHotKeyAction.latex.rawValue: custom]
+            let result = migrate(old)
+            check(result == [GlobalHotKeyAction.latex.rawValue: custom, action.rawValue: .disabled] && migrate(result) == result,
+                  "升级不能抢占旧快捷键 \(preset) \(action)")
+            var chosen = old
+            chosen[action.rawValue] = custom
+            check(migrate(chosen) == chosen, "显式选择不能被改写 \(preset) \(action)")
+        }
+    }
     check(HotKeyPreset.optASD.defaultCombo(for: .textTranslate)?.displayString == "⌥X"
           && HotKeyPreset.ctrl123.defaultCombo(for: .textTranslate)?.displayString == "⌃4"
           && HotKeyPreset.fnKeys.defaultCombo(for: .textTranslate)?.displayString == "F4"
@@ -155,15 +166,6 @@ func testShortcutPresetsOverridesAndCanvasSwap() {
           && HotKeyPreset.fnKeys.defaultCombo(for: .translateReplace)?.displayString == "⇧F4"
           && HotKeyPreset.ctrlCmd.defaultCombo(for: .translateReplace)?.displayString == "⌃⌘Z",
           "翻译并原地替换热键在双键/单键预设中与文本翻译同键位加 ⇧，经典三键预设保持三键 ⌃⌘Z")
-    let trCombo = HotKeyPreset.optASD.defaultCombo(for: .translateReplace)!
-    let trClashed = HotKeyBindingOverride.disablingClashingNewDefaults(
-        [GlobalHotKeyAction.latex.rawValue: .custom(trCombo)],
-        preset: .optASD,
-        newActions: [.textTranslate, .translateReplace]
-    )
-    check(trClashed[GlobalHotKeyAction.translateReplace.rawValue] == .disabled
-          && trClashed[GlobalHotKeyAction.latex.rawValue] == .custom(trCombo),
-          "升级新增的翻译并原地替换默认键与旧自定义键冲突时应自动设为未绑定")
     check(MSnipLaunchCommand.parse(url: URL(string: "msnip://text-translate")!) == .textTranslate
           && MSnipLaunchCommand.parse(arguments: ["MSnip", "--lookup"]) == .textTranslate
           && MSnipLaunchCommand.parse(url: URL(string: "msnip://translate-replace")!) == .translateReplace
@@ -483,6 +485,18 @@ func testInputReplacementCore() {
 
 func testCaptureColorSpaceNormalizationAndSampling() {
     let srgb = CGColorSpace(name: CGColorSpace.sRGB)!
+    // 每行两个 BGRA 像素，行尾另有 4 字节填充。越界取色仍应读到对应的角点。
+    let padded = CGImage(
+        width: 2, height: 2, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: 12, space: srgb,
+        bitmapInfo: CGBitmapInfo(rawValue: CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue),
+        provider: CGDataProvider(data: Data([3, 2, 1, 255, 6, 5, 4, 255, 0, 0, 0, 0,
+                                             9, 8, 7, 255, 12, 11, 10, 255, 0, 0, 0, 0]) as CFData)!,
+        decode: nil, shouldInterpolate: false, intent: .defaultIntent
+    )!
+    let pixels = PixelSampler(cgImage: padded)
+    check(pixels.sampleRGB(px: .min, py: .min) == (1, 2, 3), "负坐标应夹紧到左上角并按 BGRA 取色")
+    check(pixels.sampleRGB(px: .max, py: .max) == (10, 11, 12), "右下角取色应跳过行尾填充")
+
     let p3 = CGColorSpace(name: CGColorSpace.displayP3)!
     let deviceRGB = CGColorSpaceCreateDeviceRGB()
     let bt2020SRGB = CGColorSpace(name: CGColorSpace.itur_2020_sRGBGamma)!

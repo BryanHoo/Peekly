@@ -51,39 +51,13 @@ public extension String {
     /// 共享按行切分，避免各处 `.split(whereSeparator: \.isNewline)` 触发多份泛型/闭包特化膨胀
     @inline(never)
     func splitLines(omittingEmpty: Bool = true) -> [Substring] {
-        var out: [Substring] = []
-        var start = startIndex
-        var idx = startIndex
-        while idx < endIndex {
-            if self[idx].isNewline {
-                if !omittingEmpty || start < idx { out.append(self[start..<idx]) }
-                idx = index(after: idx)
-                start = idx
-            } else {
-                idx = index(after: idx)
-            }
-        }
-        if !omittingEmpty || start < endIndex { out.append(self[start..<endIndex]) }
-        return out
+        split(omittingEmptySubsequences: omittingEmpty, whereSeparator: \.isNewline)
     }
 
     /// 共享按空白切分，避免各处 `.split(whereSeparator: \.isWhitespace)` 重复特化
     @inline(never)
     func splitWhitespace() -> [Substring] {
-        var out: [Substring] = []
-        var start = startIndex
-        var idx = startIndex
-        while idx < endIndex {
-            if self[idx].isWhitespace {
-                if start < idx { out.append(self[start..<idx]) }
-                idx = index(after: idx)
-                start = idx
-            } else {
-                idx = index(after: idx)
-            }
-        }
-        if start < endIndex { out.append(self[start..<endIndex]) }
-        return out
+        split(whereSeparator: \.isWhitespace)
     }
 
     /// 紧凑静态词表展开（单段字面量替代数十条独立 String 数组/集合初始化指令，显著缩小代码段）

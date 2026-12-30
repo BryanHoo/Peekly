@@ -25,9 +25,7 @@ private struct MotionViewport {
                 bytes[i + 2] = UInt8(truncatingIfNeeded: rgb)
             }
         }
-        let image = CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: width * 4,
-                            space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
-                            provider: CGDataProvider(data: Data(bytes) as CFData)!, decode: nil, shouldInterpolate: false, intent: .defaultIntent)!
+        let image = EffectRaster(width: width, height: height, px: bytes).image()
         return PixelSampler(cgImage: image)
     }
 }

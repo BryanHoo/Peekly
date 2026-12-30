@@ -13,7 +13,7 @@ public enum TextTranslationPipeline {
     public static func mergeLineBreaks(_ raw: String) -> String {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return "" }
-        if !trimmed.contains("\n") && !trimmed.contains("\r") {
+        if !trimmed.contains(where: \.isNewline) {
             return OCRTextFormatter.sanitizeLine(trimmed)
         }
         return OCRTextFormatter.mergeTranscriptLines(trimmed)
@@ -32,7 +32,7 @@ public enum TextTranslationPipeline {
     /// 判断文本是否包含适合一键合并的多行硬换行
     public static func hasMultipleLines(_ raw: String) -> Bool {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        return trimmed.contains("\n") || trimmed.contains("\r")
+        return trimmed.contains(where: \.isNewline)
     }
 
     /// 密码管理器与凭据库前缀名单：划词 `⌘C` 兜底必须跳过，避免把敏感口令读入翻译框或写入剪贴板

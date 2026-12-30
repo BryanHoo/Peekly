@@ -31,17 +31,20 @@ public enum OCRTextFormatter {
 
     /// 将乱序识别块按垂直重叠度聚类为视觉行，并按从上到下、同行从左到右排列
     public static func groupIntoVisualRows(_ items: [OCRLineObservation]) -> [[OCRLineObservation]] {
-        let cleaned = items.compactMap { item -> OCRLineObservation? in
-            let s = sanitizeLine(item.text)
-            return s.isEmpty ? nil : OCRLineObservation(box: item.box, text: s)
-        }
-        guard !cleaned.isEmpty else { return [] }
+        groupCleanedRows(clean(items))
+    }
 
+    private static func clean(_ items: [OCRLineObservation]) -> [OCRLineObservation] {
+        items.compactMap { item in
+            let text = sanitizeLine(item.text)
+            return text.isEmpty ? nil : OCRLineObservation(box: item.box, text: text)
+        }
+    }
+
+    private static func groupCleanedRows(_ cleaned: [OCRLineObservation]) -> [[OCRLineObservation]] {
+        // 容差只用于下方的行聚类。排序时用容差判等会破坏传递性，使同一批识别框因输入顺序不同而分成不同的行。
         let byTop = cleaned.compactSorted { a, b in
-            if abs(a.box.midY - b.box.midY) > 0.005 {
-                return a.box.midY > b.box.midY
-            }
-            return a.box.minX < b.box.minX
+            a.box.midY == b.box.midY ? a.box.minX < b.box.minX : a.box.midY > b.box.midY
         }
 
         struct RowBucket {
@@ -87,12 +90,7 @@ public enum OCRTextFormatter {
     }
 
     public static func format(_ items: [OCRLineObservation], mode: OCRLayoutMode) -> String {
-        let cleaned = items.compactMap { item -> OCRLineObservation? in
-            let s = sanitizeLine(item.text)
-            return s.isEmpty ? nil : OCRLineObservation(box: item.box, text: s)
-        }
-        guard !cleaned.isEmpty else { return "" }
-
+        let cleaned = clean(items)
         // 双栏版式检测：在智能合段模式下先左栏再右栏，彻底解决双栏论文/文档混行串读
         if mode == .mergeParagraphs, let split = detectTwoColumnSplit(cleaned) {
             let leftStr = formatSingleRegion(split.left, mode: mode)
@@ -103,7 +101,7 @@ public enum OCRTextFormatter {
     }
 
     private static func formatSingleRegion(_ items: [OCRLineObservation], mode: OCRLayoutMode) -> String {
-        let rows = groupIntoVisualRows(items)
+        let rows = groupCleanedRows(items)
         guard !rows.isEmpty else { return "" }
 
         struct MergedRow {
@@ -150,13 +148,12 @@ public enum OCRTextFormatter {
 
             let largeVerticalGap = verticalGap > avgH * 0.85
             let prevShortTail = (rightEdgeRef - prev.maxX) > spanW * 0.22
-            let currIndentedOrList = (curr.minX - leftEdgeRef) > spanW * 0.06 || isListOrHeadingPrefix(curr.text)
-            let prevTerminalPunct = endsWithSentenceStop(prev.text)
+            let indented = (curr.minX - leftEdgeRef) > spanW * 0.06
 
-            if largeVerticalGap || isListOrHeadingPrefix(curr.text) || (prevShortTail && (prevTerminalPunct || currIndentedOrList)) {
+            if largeVerticalGap || isListOrHeadingPrefix(curr.text) || (prevShortTail && (indented || endsWithSentenceStop(prev.text))) {
                 paragraphs.append(curr.text)
             } else {
-                appendJoinedLine(curr.text, to: &paragraphs)
+                appendJoinedLine(curr.text, to: &paragraphs[paragraphs.count - 1])
             }
         }
         return paragraphs.joined(separator: "\n\n")
@@ -190,8 +187,8 @@ public enum OCRTextFormatter {
         for probe in stride(from: CGFloat(0.38), through: 0.62, by: 0.04) {
             let gutterMin = probe - 0.018
             let gutterMax = probe + 0.018
-            let spanning = items.filter { $0.box.minX < gutterMin && $0.box.maxX > gutterMax }
-            guard spanning.isEmpty else { continue }
+            // 横跨栏缝的块会漏排，完全落在缝内的窄字会被左右各收一次。两种情况都改试下一条缝。
+            guard items.allSatisfy({ ($0.box.maxX <= gutterMax) != ($0.box.minX >= gutterMin) }) else { continue }
             let left = items.filter { $0.box.maxX <= gutterMax }
             let right = items.filter { $0.box.minX >= gutterMin }
             guard left.count >= 3, right.count >= 3 else { continue }
@@ -209,46 +206,34 @@ public enum OCRTextFormatter {
 
     /// 对纯文本多行识别结果（如 VisionKit transcript）执行中英文智能合段
     public static func mergeTranscriptLines(_ transcript: String) -> String {
-        let rawLines = transcript.components(separatedBy: .newlines)
+        // CRLF 是一个换行。清洗和测宽只做一次，空行仍作为段落边界。
+        let lines = transcript.splitLines(omittingEmpty: false).map { sanitizeLine(String($0)) }
+        let widths = lines.map(visualWidth)
+        let maxVisLen = max(12, widths.max() ?? 0)
         var paragraphs: [String] = []
-        let nonEmpty = rawLines.map(sanitizeLine).filter { !$0.isEmpty }
-        guard !nonEmpty.isEmpty else { return "" }
-
-        let maxVisLen = max(12, nonEmpty.map(visualWidth).max() ?? 12)
-        var prevWasBlank = true
-        var prevVisLen = 0
-
-        for raw in rawLines {
-            let line = sanitizeLine(raw)
-            if line.isEmpty {
-                prevWasBlank = true
-                continue
-            }
-            let curVisLen = visualWidth(line)
-            let lastPara = paragraphs.last ?? ""
-            let prevStoppedShort = endsWithSentenceStop(lastPara) && prevVisLen * 100 < maxVisLen * 80
-
-            if prevWasBlank || paragraphs.isEmpty || isListOrHeadingPrefix(line) || prevStoppedShort {
+        var previousWidth = 0
+        for (line, width) in zip(lines, widths) {
+            defer { previousWidth = width }
+            guard !line.isEmpty else { continue }
+            let afterShortSentence = previousWidth * 100 < maxVisLen * 80 && endsWithSentenceStop(paragraphs.last ?? "")
+            if previousWidth == 0 || isListOrHeadingPrefix(line) || afterShortSentence {
                 paragraphs.append(line)
             } else {
-                appendJoinedLine(line, to: &paragraphs)
+                appendJoinedLine(line, to: &paragraphs[paragraphs.count - 1])
             }
-            prevWasBlank = false
-            prevVisLen = curVisLen
         }
         return paragraphs.joined(separator: "\n\n")
     }
 
-    private static func appendJoinedLine(_ line: String, to paragraphs: inout [String]) {
-        guard !paragraphs.isEmpty else { paragraphs.append(line); return }
-        let last = paragraphs[paragraphs.count - 1]
-        if last.hasSuffix("-") && !last.hasSuffix("--"),
-           let firstChar = line.unicodeScalars.first,
-           CharacterSet.lowercaseLetters.contains(firstChar) {
-            paragraphs[paragraphs.count - 1] = String(last.dropLast()) + line
+    /// 原位翻译、视觉行和纯文本共用断词规则。原地追加，避免每行都复制此前的整段。
+    fileprivate static func appendJoinedLine(_ line: String, to text: inout String) {
+        if text.hasSuffix("-") && !text.hasSuffix("--"),
+           let first = line.unicodeScalars.first, CharacterSet.lowercaseLetters.contains(first) {
+            text.removeLast()
         } else {
-            paragraphs[paragraphs.count - 1] = last + smartInlineJoiner(left: last, right: line) + line
+            text += smartInlineJoiner(left: text, right: line)
         }
+        text += line
     }
 
     private static func visualWidth(_ s: String) -> Int {
@@ -320,8 +305,7 @@ public enum OCRParagraphGrouper {
             var curBox: CGRect?
             var curText = ""
             for obs in row {
-                let t = OCRTextFormatter.sanitizeLine(obs.text)
-                guard !t.isEmpty else { continue }
+                let t = obs.text
                 if let prev = curBox {
                     let gapX = obs.box.minX - prev.maxX
                     let refH = max(0.008, min(prev.height, obs.box.height))
@@ -391,16 +375,7 @@ public enum OCRParagraphGrouper {
             }
 
             if let idx = matchIdx {
-                let prevText = blocks[idx].text
-                let joined: String
-                if prevText.hasSuffix("-") && !prevText.hasSuffix("--"),
-                   let first = line.text.unicodeScalars.first,
-                   CharacterSet.lowercaseLetters.contains(first) {
-                    joined = String(prevText.dropLast()) + line.text
-                } else {
-                    joined = prevText + OCRTextFormatter.smartInlineJoiner(left: prevText, right: line.text) + line.text
-                }
-                blocks[idx].text = joined
+                OCRTextFormatter.appendJoinedLine(line.text, to: &blocks[idx].text)
                 blocks[idx].box = blocks[idx].box.union(line.box)
                 blocks[idx].lastBox = line.box
                 blocks[idx].lineCount += 1
@@ -531,7 +506,9 @@ public enum SensitiveTextDetector {
             // API Key / Secret Token / JWT
             (.apiKey, #"(?i)\b(?:sk-(?:proj-|ant-|live-|test-)?[A-Za-z0-9_-]{14,}|gh[pousr]_[A-Za-z0-9]{18,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{28,}|xox[baprs]-[0-9A-Za-z-]{10,}|Bearer\s+[A-Za-z0-9._-]{16,}|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})"#),
             // 电子邮箱（识字偶尔在 @ 两侧多出空格，或认成全角 ＠）
-            (.email, #"([A-Za-z0-9._%+-]+)\s?[@＠]\s?[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}"#),
+            // 用户名内部的任一起点都只能到达同一个 @，失败后无需逐字符重试。
+            // \G 保留上一匹配末尾这个合法起点，防止两个邮箱粘连时漏掉第二个。
+            (.email, #"(?:\G|(?<![A-Za-z0-9._%+-]))([A-Za-z0-9._%+-]+)\s?[@＠]\s?[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}"#),
             // @ 被认成 0 / O / Q / © / ® 的常见邮箱：只认后面跟着常见邮箱域名的，网址不会被误判
             (.email, #"(?<![A-Za-z0-9._%+-])([A-Za-z0-9._%+-]{2,}?)\s?[0OQ©®]\s?(?i:gmail|googlemail|outlook|hotmail|yahoo|icloud|qq|foxmail|163|126|yeah|sina|sohu|aliyun|protonmail|proton)\s?\.\s?(?i:com|cn|net|me)(?:\.cn)?\b"#),
             // 18 位中国大陆居民身份证号
@@ -614,20 +591,30 @@ public enum SensitiveTextDetector {
     /// 在一行文字里找出同一个邮箱的其他写法：以用户名开头、后面像邮箱的词（含点号与至少两个字母的后缀），
     /// 或用户名本身单独成词（只认带数字的）。已命中的范围不重复返回
     public static func echoes(of cores: [String], in text: String, excluding hits: [SensitiveTextMatch]) -> [Range<String.Index>] {
+        echoMatcher(for: cores)(text, hits)
+    }
+
+    /// 同一张图的所有行共用用户名规则，避免每行重新编译。闭包随本次打码释放，不跨截图缓存敏感信息。
+    package static func echoMatcher(for cores: [String]) -> (String, [SensitiveTextMatch]) -> [Range<String.Index>] {
         let word = "[A-Za-z0-9._%+@＠©®-]"
-        var found: [Range<String.Index>] = []
-        for core in cores {
-            let tail = core.rangeOfCharacter(from: .decimalDigits) != nil ? "(?:\(word)*\\.[A-Za-z]{2,}\(word)*)?" : "\(word)*\\.[A-Za-z]{2,}\(word)*"
-            guard let regex = try? NSRegularExpression(
+        let patterns = cores.compactMap { core in
+            let domain = "\(word)*\\.[A-Za-z]{2,}\(word)*"
+            let tail = core.rangeOfCharacter(from: .decimalDigits) != nil ? "(?:\(domain))?" : domain
+            return try? NSRegularExpression(
                 pattern: "(?<!\(word))\(NSRegularExpression.escapedPattern(for: core))\(tail)(?!\(word))", options: .caseInsensitive
-            ) else { continue }
-            for hit in regex.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
-                guard let token = Range(hit.range, in: text),
-                      !hits.contains(where: { $0.range.overlaps(token) }), !found.contains(where: { $0.overlaps(token) }) else { continue }
-                found.append(token)
-            }
+            )
         }
-        return found
+        return { text, hits in
+            var found: [Range<String.Index>] = []
+            for regex in patterns {
+                for hit in regex.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
+                    guard let token = Range(hit.range, in: text),
+                          !hits.contains(where: { $0.range.overlaps(token) }), !found.contains(where: { $0.overlaps(token) }) else { continue }
+                    found.append(token)
+                }
+            }
+            return found
+        }
     }
 
     /// 合并同一处敏感信息的多个框（多遍识别各给出一个略有出入的框）：重叠超过较小框的四成就并成一个

@@ -374,9 +374,7 @@ extension OverlayView {
             if cornerRadiusPt > 0.5 || exportWMStyle != .none {
                 let s = max(1.0, snapshot.scaleFactor)
                 let rPx = min(cornerRadiusPt * s, CGFloat(min(translated.width, translated.height)) * 0.5)
-                let cs = (translated.colorSpace?.model == .rgb && translated.colorSpace?.supportsOutput == true)
-                    ? translated.colorSpace!
-                    : ColorSpaces.sRGB
+                let cs = ColorSpaces.outputRGB(of: translated)
                 if let ctx = CGContext(
                     data: nil, width: translated.width, height: translated.height,
                     bitsPerComponent: 8, bytesPerRow: 0, space: cs,

@@ -254,10 +254,11 @@ enum VisionTextExtractor {
         }
         let hits = lines.map { SensitiveTextDetector.detect(in: $0.text.string) }
         let cores = SensitiveTextDetector.secretCores(of: hits.flatMap { $0 })
+        let echoes = SensitiveTextDetector.echoMatcher(for: cores)
 
         var boxes: [CGRect] = []
         for (i, line) in lines.enumerated() {
-            var ranges = SensitiveTextDetector.echoes(of: cores, in: line.text.string, excluding: hits[i])
+            var ranges = echoes(line.text.string, hits[i])
             for hit in hits[i] { ranges.append(hit.range) }
             for range in ranges {
                 let raw = (try? line.text.boundingBox(for: range))?.boundingBox ?? line.item.boundingBox
